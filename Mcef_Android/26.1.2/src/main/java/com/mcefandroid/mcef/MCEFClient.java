@@ -40,6 +40,23 @@ public class MCEFClient {
     }
 
     /** 内部真正的 CefClient。 */
+    /** 派发浏览器已创建。转发给底层的 CefClient。 */
+    public void dispatchAfterCreated(org.cef.browser.CefBrowser browser) {
+        delegate.dispatchAfterCreated(browser);
+    }
+
+    /** 派发页面加载完成。 */
+    public void dispatchLoadEnd(org.cef.browser.CefBrowser browser,
+                                org.cef.browser.CefFrame frame, int httpStatusCode) {
+        delegate.dispatchLoadEnd(browser, frame, httpStatusCode);
+    }
+
+    /** 派发开始加载。 */
+    public void dispatchLoadStart(org.cef.browser.CefBrowser browser,
+                                  org.cef.browser.CefFrame frame) {
+        delegate.dispatchLoadStart(browser, frame);
+    }
+
     public CefClient getHandle() {
         return delegate;
     }

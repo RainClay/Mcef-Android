@@ -100,6 +100,10 @@ public class MCEFBrowser extends CefBrowserOsr {
 
     private final MCEFClient client;
 
+    /** 生命周期事件只派发一次。 */
+    private volatile boolean afterCreatedDispatched;
+    private volatile boolean loadEndDispatched;
+
     /** native 浏览器句柄；<=0 表示创建失败。 */
     private final long handle;
 
@@ -203,6 +207,11 @@ public class MCEFBrowser extends CefBrowserOsr {
     // ── 访问器 ─────────────────────────────────────────────────────────────
 
     /** native 句柄，供诊断用。 */
+    /** 本浏览器所属的 client。事件派发用。 */
+    private MCEFClient getClientRef() {
+        return client;
+    }
+
     public long getHandle() {
         return handle;
     }
@@ -486,6 +495,40 @@ public class MCEFBrowser extends CefBrowserOsr {
             // renderer.getTextureID() 里也有同样的门，这里是第二道 ——
             // 暂停时可能还有别的路径（如 query 回调）触发 tick。
             if (isGamePaused()) return;
+
+            // 派发生命周期与加载事件。
+            //
+            // 上游 JCEF 靠 native 回调通知消费方「浏览器建好了 / 页面加载完了」，
+            // 我们是轮询模型（能拿到 handle 就说明建好了），所以在这里主动补：
+            //
+            //   onAfterCreated  -> LiquidBounce 的 markInitialized
+            //   onLoadEnd       -> LiquidBounce 的 BrowserState.Success
+            //
+            // 不补的话 LB 会卡在「Waiting for browser to be initialized」
+            // 直到 30 秒超时，表现为界面永远出不来。
+            try {
+                if (!afterCreatedDispatched) {
+                    afterCreatedDispatched = true;
+                    final MCEFClient c = getClientRef();
+                    if (c != null) {
+                        LOGGER.info("dispatching onAfterCreated for handle={}", handle);
+                        c.dispatchAfterCreated(this);
+                    }
+                }
+                if (afterCreatedDispatched && !loadEndDispatched) {
+                    final String u = getURL();
+                    if (u != null && !u.isEmpty()) {
+                        loadEndDispatched = true;
+                        final MCEFClient c = getClientRef();
+                        if (c != null) {
+                            LOGGER.info("dispatching onLoadEnd for handle={} url={}", handle, u);
+                            c.dispatchLoadEnd(this, null, 200);
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                LOGGER.warn("dispatch lifecycle events failed", t);
+            }
 
             if (renderer.peekTextureID() == 0) {
                 renderer.initialize();

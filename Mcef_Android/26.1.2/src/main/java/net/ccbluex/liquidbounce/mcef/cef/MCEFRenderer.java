@@ -52,6 +52,16 @@ import java.nio.ByteBuffer;
  */
 public class MCEFRenderer {
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger("MCEF-Renderer");
+
+    /** 日志节流：每 N 帧打一次，避免刷屏。 */
+    private static final int LOG_EVERY = 60;
+
+    private int frameCounter;
+    private boolean loggedFirstFrame;
+    private boolean loggedThreadMismatch;
+
     private final com.mcefandroid.mcef.MCEFRenderer delegate;
 
     // 26.x 的 GPU 资源。尺寸变化时整体重建。
@@ -105,7 +115,13 @@ public class MCEFRenderer {
      * {@link TextureSetup#noTexture()}。</p>
      */
     public TextureSetup getTextureSetup() {
-        return textureSetup != null ? textureSetup : TextureSetup.noTexture();
+        if (textureSetup == null) {
+            if (frameCounter <= 5) {
+                LOG.warn("getTextureSetup 被调用但还没有纹理（frameCounter={}）", frameCounter);
+            }
+            return TextureSetup.noTexture();
+        }
+        return textureSetup;
     }
 
     /**
@@ -118,7 +134,11 @@ public class MCEFRenderer {
      * @param height 高
      */
     public void uploadFrame(ByteBuffer bgra, int width, int height) {
+        frameCounter++;
         if (bgra == null || width <= 0 || height <= 0) {
+            if (frameCounter <= 3) {
+                LOG.warn("uploadFrame 参数无效: buffer={} {}x{}", bgra, width, height);
+            }
             return;
         }
         final int needed = width * height * 4;
@@ -126,11 +146,21 @@ public class MCEFRenderer {
             return;
         }
 
+        if (!loggedFirstFrame) {
+            loggedFirstFrame = true;
+            LOG.info("第一帧到达: {}x{} thread={} remaining={}",
+                    width, height, Thread.currentThread().getName(), bgra.remaining());
+        }
+
         // 尺寸变了要重建 —— GpuTexture 创建后尺寸不可改。
         if (texture == null || width != allocatedWidth || height != allocatedHeight) {
             recreate(width, height);
+            LOG.info("GPU 纹理已创建: {}x{} ok={}", width, height, texture != null);
         }
         if (texture == null) {
+            if (frameCounter <= 3) {
+                LOG.warn("纹理创建失败，帧丢弃");
+            }
             return;
         }
 
@@ -172,8 +202,17 @@ public class MCEFRenderer {
                     0, 0,       // x, y
                     width, height,
                     0);         // depthOrLayer
-        } catch (Throwable ignored) {
-            // 上传失败不该中断渲染循环。下一帧会重试。
+        } catch (Throwable t) {
+            // 上传失败不该中断渲染循环，但必须记录下来 —— 之前静默吞掉，
+            // 表现就是「画面全黑且日志里什么都没有」。
+            if (frameCounter <= 3 || frameCounter % LOG_EVERY == 0) {
+                LOG.error("writeToTexture 失败 (frame #{}, {}x{})", frameCounter, width, height, t);
+            }
+        }
+
+        if (frameCounter == 1 || frameCounter % LOG_EVERY == 0) {
+            LOG.info("帧 #{} 上传完成 {}x{} thread={}",
+                    frameCounter, width, height, Thread.currentThread().getName());
         }
     }
 

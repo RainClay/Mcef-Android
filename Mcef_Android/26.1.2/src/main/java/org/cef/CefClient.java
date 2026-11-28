@@ -98,6 +98,52 @@ public class CefClient {
         return contextMenuHandlers;
     }
 
+    /**
+     * 派发「浏览器已创建」。由 MCEFBrowser 在首帧就绪时调用。
+     *
+     * <p>上游 JCEF 这个回调来自 native，我们这边是轮询模型，所以在
+     * 合适的时机主动触发。LiquidBounce 的 {@code markInitialized} 就在
+     * 这个回调里 —— 不触发它，LB 会一直卡在「Waiting for browser to be
+     * initialized」直到 30 秒超时。</p>
+     */
+    public void dispatchAfterCreated(org.cef.browser.CefBrowser browser) {
+        for (CefLifeSpanHandler h : new ArrayList<>(lifeSpanHandlers)) {
+            try {
+                h.onAfterCreated(browser);
+            } catch (Throwable ignored) {
+                // 单个 handler 出错不能影响其它 handler。
+            }
+        }
+    }
+
+    /**
+     * 派发「页面加载完成」。由 MCEFBrowser 在首次拿到 URL 时调用。
+     *
+     * <p>LB 的 {@code updateStateForBrowser(Success)} 在这里，
+     * 不触发它 {@code browser.state.isCompleted} 永远为 false。</p>
+     */
+    public void dispatchLoadEnd(org.cef.browser.CefBrowser browser,
+                                org.cef.browser.CefFrame frame,
+                                int httpStatusCode) {
+        for (CefLoadHandler h : new ArrayList<>(loadHandlers)) {
+            try {
+                h.onLoadEnd(browser, frame, httpStatusCode);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 派发「开始加载」。 */
+    public void dispatchLoadStart(org.cef.browser.CefBrowser browser,
+                                  org.cef.browser.CefFrame frame) {
+        for (CefLoadHandler h : new ArrayList<>(loadHandlers)) {
+            try {
+                h.onLoadStart(browser, frame, org.cef.network.CefRequest.TransitionType.TT_EXPLICIT);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     /** 添加页面加载回调。 */
     public void addLoadHandler(CefLoadHandler handler) {
         if (handler != null && !loadHandlers.contains(handler)) {
