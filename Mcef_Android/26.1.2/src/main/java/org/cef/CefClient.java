@@ -25,6 +25,7 @@
 package org.cef;
 
 import org.cef.handler.CefContextMenuHandler;
+import org.cef.handler.CefLifeSpanHandler;
 import org.cef.handler.CefDisplayHandler;
 import org.cef.handler.CefLoadHandler;
 import org.cef.handler.CefMessageRouterHandlerAdapter;
@@ -49,6 +50,29 @@ public class CefClient {
     private final List<CefQueryCallbackHandler> queryHandlers = new ArrayList<>();
     private final List<CefResourceHandler> resourceHandlers = new ArrayList<>();
     private final List<CefContextMenuHandler> contextMenuHandlers = new ArrayList<>();
+    private final List<CefLifeSpanHandler> lifeSpanHandlers = new ArrayList<>();
+
+    /**
+     * 添加浏览器生命周期回调。
+     *
+     * <p>LB 用它拿 {@code onAfterCreated} —— 那是「浏览器真正就绪」的信号，
+     * 比 {@code loadURL} 返回更准确。</p>
+     */
+    public void addLifeSpanHandler(CefLifeSpanHandler handler) {
+        if (handler != null && !lifeSpanHandlers.contains(handler)) {
+            lifeSpanHandlers.add(handler);
+        }
+    }
+
+    /** 移除生命周期回调。 */
+    public boolean removeLifeSpanHandler(CefLifeSpanHandler handler) {
+        return lifeSpanHandlers.remove(handler);
+    }
+
+    /** 已注册的生命周期回调。 */
+    public List<CefLifeSpanHandler> getLifeSpanHandlers() {
+        return lifeSpanHandlers;
+    }
 
     /**
      * 添加右键菜单回调。

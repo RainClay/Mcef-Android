@@ -44,6 +44,11 @@ public interface CefLoadHandler {
     void onAddressChange(CefBrowser browser, CefFrame frame, String url);
 
     /** 加载完成；httpStatusCode 未知时传 0。 */
+    /** 页面开始加载。{@code transitionType} 说明来源（链接点击 / 前进后退 / 重载）。 */
+    default void onLoadStart(CefBrowser browser, CefFrame frame,
+                             org.cef.network.CefRequest.TransitionType transitionType) {
+    }
+
     void onLoadEnd(CefBrowser browser, CefFrame frame, int httpStatusCode);
 
     /** 加载出错。 */

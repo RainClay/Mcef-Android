@@ -108,4 +108,25 @@ public class CefRequest {
         if (!overwrite && headers.containsKey(name)) return;
         headers.put(name, value == null ? "" : value);
     }
+
+    /**
+     * 页面跳转的来源类型。
+     *
+     * <p>消费方用它区分「用户点了链接」与「程序调用了 loadURL」。
+     * Android 侧目前恒为 {@link #TT_EXPLICIT} —— Cefrium 不提供这个信息，
+     * 给一个保守默认值比给 null 安全（LB 那侧有 {@code ?} 但别的消费方不一定有）。</p>
+     */
+    public enum TransitionType {
+        TT_LINK,
+        TT_EXPLICIT,
+        TT_AUTO_BOOKMARK,
+        TT_AUTO_SUBFRAME,
+        TT_MANUAL_SUBFRAME,
+        TT_GENERATED,
+        TT_AUTO_TOPLEVEL,
+        TT_FORM_SUBMIT,
+        TT_RELOAD,
+        TT_KEYWORD,
+        TT_KEYWORD_GENERATED
+    }
 }
