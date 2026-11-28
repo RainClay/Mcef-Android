@@ -25,4 +25,16 @@ public class MCEFBrowserAndroid extends MCEFBrowser {
                               MCEFBrowserSettings browserSettings) {
         super(client, url, transparent, browserSettings);
     }
+
+    /**
+     * 当前 URL。
+     *
+     * <p>声明一次是为了让字节码里本类直接有这个方法 —— LB 按
+     * {@code MCEFBrowserAndroid} 类型调用时，JVM 走的是本类的
+     * invokevirtual，虽然继承也能找到，显式声明更稳妥。</p>
+     */
+    @Override
+    public String getUrl() {
+        return super.getUrl();
+    }
 }

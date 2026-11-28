@@ -7,7 +7,6 @@
 package net.ccbluex.liquidbounce.mcef.cef;
 
 import com.mcefandroid.mcef.MCEFClient;
-import com.mcefandroid.mcef.MCEFRenderer;
 import com.mcefandroid.mcef.listeners.MCEFCursorChangeListener;
 import net.ccbluex.liquidbounce.mcef.cef.backend.BrowserBackend;
 
@@ -41,6 +40,7 @@ public class MCEFBrowser implements BrowserBackend {
     private volatile int width;
     private volatile int height;
     private volatile boolean valid = true;
+    private volatile MCEFRenderer lbRenderer;
 
     /** 上一次派发出去的画面尺寸，用来判断是否需要重新分配缓冲。 */
     private int lastPaintedWidth = -1;
@@ -60,8 +60,13 @@ public class MCEFBrowser implements BrowserBackend {
         return delegate;
     }
 
+    /** LB 侧的渲染器包装。每次调用返回同一个实例（LB 会持有它）。 */
     public MCEFRenderer getRenderer() {
-        return delegate.getRenderer();
+        if (lbRenderer == null) {
+            lbRenderer = new MCEFRenderer(
+                    (com.mcefandroid.mcef.MCEFRenderer) delegate.getRenderer());
+        }
+        return lbRenderer;
     }
 
     // ── 帧回调 ──
@@ -184,8 +189,8 @@ public class MCEFBrowser implements BrowserBackend {
         delegate.setCanvasSize(width, height);
     }
 
-    /** LB 用这个拿视口尺寸做画面比对。 */
-    public java.awt.Rectangle getViewRect() {
+    /** LB 用这个拿视口尺寸做画面比对。签名带 CefBrowser 参数，与官方一致。 */
+    public java.awt.Rectangle getViewRect(org.cef.browser.CefBrowser browser) {
         return new java.awt.Rectangle(0, 0, width, height);
     }
 
@@ -267,9 +272,9 @@ public class MCEFBrowser implements BrowserBackend {
         return delegate.getURL();
     }
 
-    /** 当前 URL。LB 用属性访问。 */
-    public String getUrl0() {
-        return delegate.getURL();
+    /** 实例标识。LB 用它区分多个浏览器。 */
+    public int getIdentifier() {
+        return System.identityHashCode(this);
     }
 
     @Override
@@ -279,11 +284,8 @@ public class MCEFBrowser implements BrowserBackend {
 
     @Override
     public boolean isPaintReady() {
-        final MCEFRenderer r = delegate.getRenderer();
-        return r != null && r.getTextureID() > 0;
+        return getRenderer().isTextureReady();
     }
-
-    // ── 其余 ──
 
     public double getZoomLevel() {
         return zoomLevel;
@@ -302,13 +304,8 @@ public class MCEFBrowser implements BrowserBackend {
         delegate.setCursorChangeListener(listener);
     }
 
-    /** 纹理标识。LB 的 CEF 后端用它绑定纹理。 */
-    public Object getTextureLocation() {
-        return delegate.getRenderer().getTextureID();
-    }
-
     public boolean isTextureReady() {
-        return delegate.getRenderer().getTextureID() > 0;
+        return getRenderer().isTextureReady();
     }
 
     /** 加速绘制帧信息。Android 上不会产生，保留类型定义。 */
