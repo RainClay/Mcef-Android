@@ -285,7 +285,7 @@ const char* const kTargetClasses[] = {
     "com/mcefandroid/mcef/nativebridge/McefNative",
     // WebDisplays 等按上游 CinemaMod 包名编译的消费方（转发层）
     "com/cinemamod/mcef/nativebridge/McefNative",
-    // LiquidBounce 用的 MCEF fork 包名（转发层）
+    // LiquidBounce 引用的包名（转发层；那套 MCEF 是本项目改过的版本）
     "net/ccbluex/liquidbounce/mcef/nativebridge/McefNative",
 };
 

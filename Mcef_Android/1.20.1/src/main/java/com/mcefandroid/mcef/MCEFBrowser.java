@@ -49,7 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * （不是 {@code org.cef.CefClient}）。它还会直接调
  * {@code setCursor(CefCursorType)}、{@code setCursorChangeListener(MCEFCursorChangeListener)}、
  * {@code sendMouseMove(int,int)} 等 —— <b>这些签名一个都不能改</b>，
- * 否则是运行期 {@code NoSuchMethodError}（编译期发现不了，因为消费方用的是官方 jar）。</p>
+ * 否则是运行期 {@code NoSuchMethodError}（编译期发现不了，因为消费方是按自己的包名编译的）。</p>
  *
  * <h3>架构（决定了本类为什么零 android 依赖）</h3>
  * <pre>

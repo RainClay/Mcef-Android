@@ -9,17 +9,15 @@ package net.ccbluex.liquidbounce.mcef.nativebridge;
 /**
  * {@code com.mcefandroid.mcef.nativebridge.McefNative} 的包名适配。
  *
- * <p>LiquidBounce 的 MCEF fork 用这个包名。它的 native 方法签名与我们的
- * <b>逐字一致</b>（init / createBrowser / sendInput / getFrameInfo / copyFrame …），
- * 所以这里只需把调用转给本体。</p>
+ * <p>LiquidBounce 引用的是 {@code net.ccbluex.liquidbounce.mcef.*} 这套包名，
+ * 而这个包名的 MCEF 是我们自己改过的版本（把 native 层换成了 IPC 实现），
+ * 其 native 方法签名与本体逐字一致，所以这里只需把调用转给本体。</p>
  *
- * <p><b>JNI 注册说明</b>：{@code libmcef.so} 的 {@code RegisterNatives} 表里
- * 同时登记了本类名与本体类名。也就是说这些方法是 native 直连的，
- * 下面每个方法体都不会被执行 —— 保留它们是为了：
- * <ul>
- *   <li>让消费方能正常符号解析（缺方法就是 UnsatisfiedLinkError）；</li>
- *   <li>在 native 未注册时（比如 so 版本旧）退化成转发到本体，而不是直接崩。</li>
- * </ul></p>
+ * <p>这些方法体在正常情况下不会被执行：{@code libmcef.so} 的
+ * {@code RegisterNatives} 表里直接登记了本类名，调用会走 native 实现。
+ * 保留 Java 层的方法体是为了两件事 —— 让消费方能通过符号解析
+ * （缺方法是 {@code UnsatisfiedLinkError}），以及在 so 版本较旧、
+ * 未注册本类名时退化成转发而不是直接崩。</p>
  */
 public final class McefNative {
 
