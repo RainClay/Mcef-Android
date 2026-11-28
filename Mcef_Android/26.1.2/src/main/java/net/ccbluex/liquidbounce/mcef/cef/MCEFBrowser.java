@@ -172,6 +172,22 @@ public class MCEFBrowser implements BrowserBackend {
         delegate.executeJavaScript(script, delegate.getURL(), 0);
     }
 
+    /**
+     * 清空画面。
+     *
+     * <p>LB 在切换页面或隐藏浏览器时调它，期望把纹理内容清掉。
+     * 本体没有对应的 IPC 命令，这里只把尺寸标记重置 ——
+     * 下一次 {@link #tick()} 会重新派发一次 paint 回调，
+     * 让 LB 那侧重新取帧。</p>
+     *
+     * <p>不置 valid=false：clear 是「清空」不是「关闭」，
+     * 之后还能继续加载页面。</p>
+     */
+    public void clear() {
+        lastPaintedWidth = -1;
+        lastPaintedHeight = -1;
+    }
+
     @Override
     public void close() {
         valid = false;
