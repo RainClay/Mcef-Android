@@ -100,6 +100,9 @@ public class MCEFBrowser extends CefBrowserOsr {
 
     private final MCEFClient client;
 
+    /** 消费方是否显式调用过 setCanvasSize（WebDisplays 会）。 */
+    private volatile boolean canvasExplicitlySet;
+
     /** 生命周期事件只派发一次。 */
     private volatile boolean afterCreatedDispatched;
     private volatile boolean loadEndDispatched;
@@ -661,9 +664,36 @@ public class MCEFBrowser extends CefBrowserOsr {
      *
      * <p>真要改画布尺寸请用 {@link #setCanvasSize}。</p>
      */
+    /**
+     * 调整尺寸。
+     *
+     * <p><b>会真的改变画布</b>，而不只是记录。</p>
+     *
+     * <p>为什么必须是真改：消费方（LiquidBounce）用
+     * {@code viewport.getScaledDimensions(quality)} 算出尺寸传进来，
+     * 然后把鼠标坐标乘同一个 quality 系数发给我们 —— 它默认画布就是
+     * 这个尺寸。只记录不改画布的话，画布仍由宿主的画质档决定
+     * （1280x720），而消费方按 1400x630 发坐标，于是整体偏移。</p>
+     *
+     * <p>WebDisplays 那边不受影响：它调 resize 传的是屏幕逻辑分辨率，
+     * 而画布尺寸由 {@code setCanvasSize} 单独控制，两者本来就分开。</p>
+     */
     public void resize(int width, int height) {
         screenResX = Math.max(0, width);
         screenResY = Math.max(0, height);
+
+        // 只有在消费方**没有**显式声明画布尺寸时，才让 resize 跟随。
+        //
+        // 为什么要区分：
+        //   WebDisplays 会调 setCanvasSize / setScreenResolution 单独
+        //   设画布，resize 只用来告知「屏幕逻辑分辨率」（拿来做坐标换算）。
+        //   LiquidBounce 不调 setCanvasSize，它的 resize 参数就是它期望的
+        //   画布尺寸（= viewport * quality）。
+        //
+        // 所以：显式设过画布的一律尊重原设定，没设过的才跟随 resize。
+        if (width > 0 && height > 0 && !canvasExplicitlySet) {
+            setCanvasSize(width, height);
+        }
     }
 
     /**
@@ -673,6 +703,7 @@ public class MCEFBrowser extends CefBrowserOsr {
      * 当前 WD 不会调这个方法，保留给上层自用。</p>
      */
     public void setCanvasSize(int width, int height) {
+        canvasExplicitlySet = true;
         final int w = Math.max(1, width);
         final int h = Math.max(1, height);
         if (w == viewWidth && h == viewHeight) return;
@@ -857,6 +888,16 @@ public class MCEFBrowser extends CefBrowserOsr {
         final int w = viewWidth > 0 ? viewWidth : 1;
         int v = x;
         if (McefNative.wdCompatibility() && screenResX > 0 && screenResX != w) {
+            // 只在「WD 兼容」开启时换算。
+            //
+            // WebDisplays 传的是屏幕逻辑分辨率坐标（hit2pixels 算出来的
+            // 方块尺寸*16-4 再 *8），与画布不是一套，必须换算。
+            //
+            // LiquidBounce 不换算 —— 它自己已经做了：
+            //   val (scaledX, scaledY) =
+            //       viewport.transformMouse(mouseX, mouseY, quality)
+            //   browserApi.sendMousePress(scaledX, scaledY, mouseButton)
+            // 传进来的就是画布坐标，我们再缩一次就偏了。
             v = Math.round(x * (float) w / (float) screenResX);
         }
         if (v < 0) return 0;
