@@ -21,7 +21,7 @@
  * implementation logic is included. See README "与上游的关系".
  */
 
-package com.cinemamod.mcef.nativebridge;
+package com.mcefandroid.mcef.nativebridge;
 
 import java.nio.ByteBuffer;
 

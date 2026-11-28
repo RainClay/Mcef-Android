@@ -33,7 +33,7 @@ import java.util.HashMap;
  *
  * <p><b>它在整条链上的位置</b>：</p>
  * <pre>
- * WebDisplays  ──依赖──▶  com.cinemamod.mcef.MCEFBrowser
+ * WebDisplays  ──依赖──▶  com.mcefandroid.mcef.MCEFBrowser（经 com.cinemamod.mcef 转发）
  *                              └──extends──▶  CefBrowserOsr（本类）
  *                                                  └── 抽象方法 ──▶ 子类实现
  *                                                        └── JNI ──▶ libmcef.so

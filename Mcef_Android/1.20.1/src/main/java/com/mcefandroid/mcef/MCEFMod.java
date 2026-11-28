@@ -21,7 +21,7 @@
  * implementation logic is included. See README "与上游的关系".
  */
 
-package com.cinemamod.mcef;
+package com.mcefandroid.mcef;
 
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;

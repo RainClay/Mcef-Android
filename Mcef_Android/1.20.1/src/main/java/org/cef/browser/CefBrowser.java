@@ -33,7 +33,7 @@ import java.util.HashMap;
  * <p><b>为什么需要它</b>：WebDisplays 这类 mod 直接依赖 JCEF 的 Java 绑定（{@code org.cef.*}）。
  * 但 JCEF 的作用只是把 libcef 包一层 Java API，Android 上我们又不能跑 JCEF —— 我们用 JNI
  * 直接接 Cefrium（{@code com.cefrium.CefriumBrowser}）。所以这一层只保留 <b>API 形状</b>，
- * 实现全部转发给 Cefrium 后端（见 {@code com.cinemamod.mcef.MCEFBrowser}）。</p>
+ * 实现全部转发给 Cefrium 后端（见 {@code com.mcefandroid.mcef.MCEFBrowser}（消费方经 com.cinemamod.mcef 转发））。</p>
  *
  * <p><b>方法范围</b>：只声明消费方真正调用的成员，不做"JCEF 全集"。依据是实际 grep 出来的调用：
  * WebDisplays 用 loadURL / executeJavaScript / resize / close / isPageLoading 等 14 个，

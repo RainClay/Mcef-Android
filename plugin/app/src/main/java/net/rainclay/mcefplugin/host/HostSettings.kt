@@ -19,19 +19,40 @@
 package net.rainclay.mcefplugin.host
 
 import android.content.Context
-import android.content.SharedPreferences
 
 /**
  * 插件本地设置。
  *
- * <p>用 SharedPreferences 存：设置页（miuix）写、host 读。两者同 UID 同应用，
- * 默认同步机制可用。</p>
+ * <p><b>存文件，不存 SharedPreferences。</b> 设置页在主进程、host 在
+ * {@code .cefhost} 进程，两个 JVM 各有一份 SharedPreferences 内存缓存 ——
+ * 主进程写入后 host 读不到更新，表现为「界面里打开了开关，host 始终用旧值」。
+ * 现在每次读写都走 {@code files/host_settings.json}，跨进程可靠。</p>
  *
- * <p>历史注记：host 服务曾是启动器的一部分，那时配置取自启动器的
- * AllSettings。搬进插件后这个依赖已完全去掉 —— 现在只保留 host 真正的
- * 三项开关，全部由本类自管。别再去启动器里找配置来源。</p>
+ * <p>历史注记 1：host 曾是启动器的一部分，配置取自启动器的 AllSettings；
+ * 搬进插件后依赖已完全去掉，全部由本类自管。</p>
+ *
+ * <p>历史注记 2：最早用 SharedPreferences，升级到文件方案时做了一次单向迁移
+ * （见 [migrateFromPrefsIfNeeded]），老安装的配置不会丢。</p>
  */
 object HostSettings {
+
+    /**
+     * 跨进程设置文件。
+     *
+     * <p>设置页在插件主进程，host 跑在 {@code .cefhost} 进程 —— 两个 JVM。
+     * SharedPreferences 各自有内存缓存，**主进程写入后 host 进程读不到更新**，
+     * 表现为「界面里打开了开关，host 那边始终是旧值」。</p>
+     *
+     * <p>所以真正生效的通道是文件：每次写入都落盘，每次读取都从盘上读。
+     * SharedPreferences 仅作为设备上已有安装的旧配置迁移来源保留一次。</p>
+     */
+    private const val SETTINGS_FILE = "host_settings.json"
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var migrated = false
 
     private const val PREF_NAME = "mcef_host_settings"
     private const val KEY_DESKTOP_UA = "desktop_user_agent"
@@ -42,27 +63,89 @@ object HostSettings {
     private const val KEY_FRAME_RATE_LIMIT = "frame_rate_limit"
     private const val KEY_WD_COMPAT = "wd_compatibility"
 
-    @Volatile
-    private var prefs: SharedPreferences? = null
-
     fun init(context: Context) {
-        if (prefs == null) {
-            prefs = context.applicationContext
-                .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        appContext = context.applicationContext
+        if (!migrated) {
+            migrated = true
+            migrateFromPrefsIfNeeded()
         }
     }
 
-    private fun p(): SharedPreferences? = prefs
+    private fun settingsFile(): java.io.File? {
+        val ctx = appContext ?: return null
+        return java.io.File(ctx.filesDir, SETTINGS_FILE)
+    }
+
+    /** 读整份配置。文件不存在或损坏都返回空 map（调用方各自有默认值）。 */
+    private fun readAll(): Map<String, Any> = runCatching {
+        val f = settingsFile() ?: return emptyMap()
+        if (!f.isFile) return emptyMap()
+        val o = org.json.JSONObject(f.readText())
+        val out = HashMap<String, Any>(o.length())
+        for (k in o.keys()) out[k] = o.get(k)
+        out
+    }.getOrDefault(emptyMap())
+
+    /**
+     * 改一个键并落盘。
+     *
+     * <p>读-改-写不是原子的，但写这份配置的只有设置页（单进程、UI 线程），
+     * 不存在并发写。host 只读不写，所以也不需要锁。</p>
+     */
+    private fun put(key: String, value: Any) {
+        runCatching {
+            val f = settingsFile() ?: return
+            val o = if (f.isFile) {
+                runCatching { org.json.JSONObject(f.readText()) }
+                    .getOrDefault(org.json.JSONObject())
+            } else {
+                org.json.JSONObject()
+            }
+            o.put(key, value)
+            // 先写临时文件再 rename：host 可能在读，直接覆盖会读到半截 JSON。
+            val tmp = java.io.File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(o.toString())
+            if (!tmp.renameTo(f)) {
+                f.writeText(o.toString())
+                tmp.delete()
+            }
+        }
+    }
+
+    /**
+     * 首次启动时把旧的 SharedPreferences 迁到文件。
+     *
+     * <p>只做一次：文件已存在就不迁。用户升级后不会丢配置。</p>
+     */
+    private fun migrateFromPrefsIfNeeded() {
+        runCatching {
+            val f = settingsFile() ?: return
+            if (f.isFile) return
+            val ctx = appContext ?: return
+            val old = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            if (!old.all.isEmpty()) {
+                val o = org.json.JSONObject()
+                old.all.forEach { (k, v) -> o.put(k, v) }
+                f.writeText(o.toString())
+            }
+        }
+    }
+
+    private fun bool(key: String, def: Boolean): Boolean =
+        readAll()[key] as? Boolean ?: def
+
+    private fun str(key: String, def: String): String =
+        readAll()[key] as? String ?: def
 
     /** 桌面化 UA / Client Hints 伪装。默认开。 */
     var desktopUserAgent: Boolean
-        get() = p()?.getBoolean(KEY_DESKTOP_UA, true) ?: true
-        set(value) { p()?.edit()?.putBoolean(KEY_DESKTOP_UA, value)?.apply() }
+        get() = bool("desktop_user_agent", true)
+        set(value) { put("desktop_user_agent", value) }
 
     /** 媒体自动播放不要求用户手势。默认开。 */
     var mediaPlaybackWithoutGesture: Boolean
-        get() = p()?.getBoolean(KEY_MEDIA_GESTURE, true) ?: true
-        set(value) { p()?.edit()?.putBoolean(KEY_MEDIA_GESTURE, value)?.apply() }
+        get() = bool("media_playback_without_gesture", true)
+        set(value) { put("media_playback_without_gesture", value) }
 
     /**
      * 打开 Minecraft 时自动拉起承载进程。默认开。
@@ -75,8 +158,8 @@ object HostSettings {
      * 只偶尔玩一次的用户可以关掉，改成手动点「启动承载进程」。</p>
      */
     var autoStartHost: Boolean
-        get() = p()?.getBoolean(KEY_AUTO_START, true) ?: true
-        set(value) { p()?.edit()?.putBoolean(KEY_AUTO_START, value)?.apply() }
+        get() = bool("auto_start_host", true)
+        set(value) { put("auto_start_host", value) }
 
     /**
      * 日志级别。
@@ -90,11 +173,9 @@ object HostSettings {
      */
     var logLevel: LogLevel
         get() = runCatching {
-            LogLevel.valueOf(
-                p()?.getString(KEY_LOG_LEVEL, LogLevel.ERRORS.name) ?: LogLevel.ERRORS.name
-            )
+            LogLevel.valueOf(str("log_level", LogLevel.ERRORS.name))
         }.getOrDefault(LogLevel.ERRORS)
-        set(value) { p()?.edit()?.putString(KEY_LOG_LEVEL, value.name)?.apply() }
+        set(value) { put("log_level", value.name) }
 
     /**
      * 画质档位：决定浏览器的画布边长。
@@ -108,11 +189,9 @@ object HostSettings {
      */
     var canvasQuality: CanvasQuality
         get() = runCatching {
-            CanvasQuality.valueOf(
-                p()?.getString(KEY_CANVAS_QUALITY, CanvasQuality.HD.name) ?: CanvasQuality.HD.name
-            )
+            CanvasQuality.valueOf(str("canvas_quality", CanvasQuality.HD.name))
         }.getOrDefault(CanvasQuality.HD)
-        set(value) { p()?.edit()?.putString(KEY_CANVAS_QUALITY, value.name)?.apply() }
+        set(value) { put("canvas_quality", value.name) }
 
     enum class CanvasQuality(val width: Int, val height: Int, val label: String) {
         SMOOTH(1280, 720, "流畅 720p"),
@@ -132,12 +211,9 @@ object HostSettings {
      */
     var frameRateLimit: FrameRateLimit
         get() = runCatching {
-            FrameRateLimit.valueOf(
-                p()?.getString(KEY_FRAME_RATE_LIMIT, FrameRateLimit.FPS_30.name)
-                    ?: FrameRateLimit.FPS_30.name
-            )
+            FrameRateLimit.valueOf(str("frame_rate_limit", FrameRateLimit.FPS_30.name))
         }.getOrDefault(FrameRateLimit.FPS_30)
-        set(value) { p()?.edit()?.putString(KEY_FRAME_RATE_LIMIT, value.name)?.apply() }
+        set(value) { put("frame_rate_limit", value.name) }
 
     /**
      * @property fps 上限帧率，0 表示不限
@@ -163,8 +239,8 @@ object HostSettings {
      * <p>默认开。改动即时生效 —— host 在握手后下发，重连会自动重发。</p>
      */
     var wdCompatibility: Boolean
-        get() = p()?.getBoolean(KEY_WD_COMPAT, true) ?: true
-        set(value) { p()?.edit()?.putBoolean(KEY_WD_COMPAT, value)?.apply() }
+        get() = bool("wd_compatibility", true)
+        set(value) { put("wd_compatibility", value) }
 
     /** 日志级别。序号越大越啰嗦；写日志时用 {@code level <= 当前档} 判断。 */
     enum class LogLevel {

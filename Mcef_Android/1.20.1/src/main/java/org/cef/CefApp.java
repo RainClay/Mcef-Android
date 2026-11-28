@@ -24,7 +24,7 @@
 
 package org.cef;
 
-import com.cinemamod.mcef.nativebridge.McefNative;
+import com.mcefandroid.mcef.nativebridge.McefNative;
 
 /**
  * CefApp —— JCEF 里的进程级入口，这里是 Android 版门面。
@@ -41,7 +41,7 @@ import com.cinemamod.mcef.nativebridge.McefNative;
  * </pre>
  *
  * <p>真正让桥连上需要在更早的地方调
- * {@code com.cinemamod.mcef.MCEF.initialize(...)}（由 MCEF 的初始化路径完成）。</p>
+ * {@code com.mcefandroid.mcef.MCEF.initialize(...)}（由 MCEF 的初始化路径完成）。</p>
  */
 public class CefApp {
 

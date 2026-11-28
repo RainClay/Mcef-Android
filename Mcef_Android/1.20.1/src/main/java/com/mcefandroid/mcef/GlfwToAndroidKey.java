@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package com.cinemamod.mcef;
+package com.mcefandroid.mcef;
 
 /**
  * GLFW 键码 → Android KeyEvent 键码。

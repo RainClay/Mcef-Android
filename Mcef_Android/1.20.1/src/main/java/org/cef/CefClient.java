@@ -24,6 +24,7 @@
 
 package org.cef;
 
+import org.cef.handler.CefContextMenuHandler;
 import org.cef.handler.CefDisplayHandler;
 import org.cef.handler.CefLoadHandler;
 import org.cef.handler.CefMessageRouterHandlerAdapter;
@@ -47,6 +48,29 @@ public class CefClient {
     private final List<CefDisplayHandler> displayHandlers = new ArrayList<>();
     private final List<CefQueryCallbackHandler> queryHandlers = new ArrayList<>();
     private final List<CefResourceHandler> resourceHandlers = new ArrayList<>();
+    private final List<CefContextMenuHandler> contextMenuHandlers = new ArrayList<>();
+
+    /**
+     * 添加右键菜单回调。
+     *
+     * <p>Android 侧不弹原生菜单，handler 会被保存但不会被调用 ——
+     * 保留是为了让注册它的消费方（如 LiquidBounce 的 MCEF）能正常运行。</p>
+     */
+    public void addContextMenuHandler(CefContextMenuHandler handler) {
+        if (handler != null && !contextMenuHandlers.contains(handler)) {
+            contextMenuHandlers.add(handler);
+        }
+    }
+
+    /** 移除右键菜单回调。 */
+    public boolean removeContextMenuHandler(CefContextMenuHandler handler) {
+        return contextMenuHandlers.remove(handler);
+    }
+
+    /** 取已注册的右键菜单回调（供将来接 Cefrium 的菜单事件）。 */
+    public List<CefContextMenuHandler> getContextMenuHandlers() {
+        return contextMenuHandlers;
+    }
 
     /** 添加页面加载回调。 */
     public void addLoadHandler(CefLoadHandler handler) {

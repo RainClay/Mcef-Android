@@ -281,10 +281,12 @@ const JNINativeMethod kMethods[] = {
 // 加一个新的包名只需在这里加一行 —— 不必再为每个类导出 20 个 Java_ 符号，
 // 也不会因为包名拼错而在运行期才炸（JNI_OnLoad 会打日志）。
 const char* const kTargetClasses[] = {
-    // LiquidBounce / MC 26.1.2 侧（既有）
-    "net/ccbluex/liquidbounce/mcef/nativebridge/McefNative",
-    // mcef-forge / MC 1.20.1 侧（本项目新增）
+    // 本体：所有实现都在这个包下
+    "com/mcefandroid/mcef/nativebridge/McefNative",
+    // WebDisplays 等按上游 CinemaMod 包名编译的消费方（转发层）
     "com/cinemamod/mcef/nativebridge/McefNative",
+    // LiquidBounce 用的 MCEF fork 包名（转发层）
+    "net/ccbluex/liquidbounce/mcef/nativebridge/McefNative",
 };
 
 } // namespace
