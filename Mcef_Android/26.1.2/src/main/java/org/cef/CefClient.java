@@ -58,10 +58,12 @@ public class CefClient {
      * <p>LB 用它拿 {@code onAfterCreated} —— 那是「浏览器真正就绪」的信号，
      * 比 {@code loadURL} 返回更准确。</p>
      */
-    public void addLifeSpanHandler(CefLifeSpanHandler handler) {
+    public CefClient addLifeSpanHandler(CefLifeSpanHandler handler) {
         if (handler != null && !lifeSpanHandlers.contains(handler)) {
             lifeSpanHandlers.add(handler);
         }
+        // 返回 this 支持链式调用 —— LB 的字节码按 (handler)CefClient 匹配。
+        return this;
     }
 
     /** 移除生命周期回调。 */
