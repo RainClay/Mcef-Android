@@ -49,6 +49,16 @@ dependencies {
 
     // 可选本地覆盖：把额外的 jar 丢进 libs/ 即可，不存在也不会报错。
     compileOnly fileTree(dir: 'libs', include: ['*.jar'])
+
+    // OkHttp / Okio：只为编译 LiquidBounce 适配层里的 OkHttpProgressInterceptor。
+    //
+    // 用 compileOnly 而不是 implementation，理由有两个：
+    //   1. 这两个库由使用方（LB 自己）提供，我们打包进去就是版本冲突；
+    //   2. 除了那个拦截器，本 mod 其它部分完全不用网络栈。
+    // 万一环境里没有它们，只有 LB 那条路径会 NoClassDefFoundError，
+    // WebDisplays 一侧不受影响。
+    compileOnly 'com.squareup.okhttp3:okhttp:4.12.0'
+    compileOnly 'com.squareup.okio:okio:3.9.0' 
 }
 
 tasks.withType(JavaCompile).configureEach {
