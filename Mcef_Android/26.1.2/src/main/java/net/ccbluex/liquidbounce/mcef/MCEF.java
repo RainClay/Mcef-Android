@@ -9,47 +9,83 @@ package net.ccbluex.liquidbounce.mcef;
 import com.mcefandroid.mcef.MCEFApp;
 import com.mcefandroid.mcef.MCEFClient;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
-import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserSettings;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserAndroid;
+import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserSettings;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * LB 的 MCEF 入口，单例。
  *
- * <p>LB 用 {@code MCEF.INSTANCE} 访问（Kotlin 对 Java 静态单例的写法），
- * 所以这里必须是实例方法而非静态方法 —— 与上游一致。</p>
+ * <p><b>所有签名逐字对齐官方 MCEF 3.3.1</b> —— LB 是按那份 jar 编译的，
+ * 差一个返回类型就是运行期 {@code NoSuchMethodError}。第一次实跑时
+ * {@code getSettings()} 返回内部类而不是顶层 {@link MCEFSettings}，直接挂。</p>
  *
- * <p>本类把调用转给 {@code com.mcefandroid.mcef.MCEF}，
- * 同时维护 LB 需要的 {@link Settings} 对象（它有自己的字段，
- * 与我们的 {@code HostSettings} 不是一回事）。</p>
+ * <p>实现全部转给 {@code com.mcefandroid.mcef}，这一层只做类型转换与
+ * LB 侧的字段管理。</p>
  */
 public final class MCEF {
 
-    /** Kotlin 侧 {@code MCEF.INSTANCE} 取的就是这个字段。 */
     public static final MCEF INSTANCE = new MCEF();
 
-    private final Settings settings = new Settings();
-    private volatile boolean initialized;
+    /** 与官方同名同类型，LB 会读它。 */
+    public final Logger LOGGER = LoggerFactory.getLogger("MCEF");
+
+    private final MCEFSettings settings = new MCEFSettings();
     private final List<MCEFBrowser> browsers = new ArrayList<>();
+    private volatile MCEFDownloadManager resourceManager;
+    private volatile boolean initialized;
 
     private MCEF() {
+    }
+
+    public Logger getLogger() {
+        return LOGGER;
+    }
+
+    public MCEFSettings getSettings() {
+        return settings;
+    }
+
+    /**
+     * 创建资源管理器。
+     *
+     * <p>官方签名是 {@code throws IOException} —— 它会去探测/下载 JCEF。
+     * Android 上没有这一步，但异常声明要保留，否则 LB 的调用点编译不过。</p>
+     */
+    public MCEFDownloadManager newResourceManager() throws IOException {
+        if (resourceManager == null) {
+            resourceManager = new MCEFDownloadManager(settings);
+        }
+        return resourceManager;
+    }
+
+    /** 已创建的资源管理器；未创建时为 null（与官方一致）。 */
+    public MCEFDownloadManager getResourceManager() {
+        return resourceManager;
     }
 
     /**
      * 初始化。
      *
-     * <p>不需要参数：路径与端点由宿主进程决定（见 {@code MCEF.initialize()}），
-     * LB 传的那些目录在 Android 上无意义 —— CEF 跑在另一个进程里。</p>
+     * <p>不需要参数：端点与路径由宿主进程决定。LB 传的那些目录在
+     * Android 上无意义 —— CEF 跑在另一个进程里。</p>
      */
-    public void initialize() {
+    public boolean initialize() {
         if (initialized) {
-            return;
+            return true;
         }
-        com.mcefandroid.mcef.MCEF.initialize();
-        initialized = com.mcefandroid.mcef.MCEF.isInitialized();
+        try {
+            initialized = com.mcefandroid.mcef.MCEF.initialize();
+        } catch (Throwable t) {
+            LOGGER.warn("MCEF bridge initialize failed", t);
+            initialized = false;
+        }
+        return initialized;
     }
 
     public boolean isInitialized() {
@@ -61,10 +97,6 @@ public final class MCEF {
         initialized = false;
     }
 
-    public Settings getSettings() {
-        return settings;
-    }
-
     public MCEFApp getApp() {
         return com.mcefandroid.mcef.MCEF.getApp();
     }
@@ -73,14 +105,18 @@ public final class MCEF {
         return com.mcefandroid.mcef.MCEF.getClient();
     }
 
-    /**
-     * 创建一个浏览器。
-     *
-     * <p>注意返回类型是 LB 的 {@code cef.MCEFBrowser}（包装类），
-     * 不是本体那个 —— 两者的 API 不同，包装类做了转换。</p>
-     */
+    /** 三参数重载（官方也有）。默认尺寸取 1280x720。 */
     public MCEFBrowser createBrowser(String url, boolean transparent,
-                                     int width, int height,
+                                     MCEFBrowserSettings browserSettings) {
+        return createBrowser(url, transparent, 1280, 720, browserSettings);
+    }
+
+    /**
+     * 创建浏览器。
+     *
+     * <p>返回的是 LB 的包装类，不是本体类型 —— 两者 API 不同。</p>
+     */
+    public MCEFBrowser createBrowser(String url, boolean transparent, int width, int height,
                                      MCEFBrowserSettings browserSettings) {
         initialize();
         final MCEFBrowser b = new MCEFBrowser(
@@ -91,69 +127,23 @@ public final class MCEF {
     }
 
     /**
-     * 创建 WebView 后端浏览器。
+     * 创建 Android 专用浏览器。
      *
-     * <p>Android 上 LB 走这条（{@code MCEFPlatform.isAndroid()} 为 true），
-     * 实际渲染由 ZL2 的 WebView 桥接完成。这里的实现与
-     * {@link #createBrowser} 相同 —— 真正的 WebView 桥在宿主侧。</p>
+     * <p>LB 在 Android 上走 WebView 后端时用这个。注意官方这个重载
+     * <b>没有</b> browserSettings 参数。</p>
      */
     public MCEFBrowserAndroid createAndroidBrowser(String url, boolean transparent,
-                                                   int width, int height,
-                                                   MCEFBrowserSettings browserSettings) {
+                                                   int width, int height) {
         initialize();
         final MCEFBrowserAndroid b = new MCEFBrowserAndroid(
-                com.mcefandroid.mcef.MCEF.getClient(), url, transparent, browserSettings);
+                com.mcefandroid.mcef.MCEF.getClient(), url, transparent,
+                new MCEFBrowserSettings(settings != null ? 30 : 30, false));
         b.resize(width, height);
         return b;
     }
 
-    /**
-     * 创建资源管理器。
-     *
-     * <p>LB 用 {@code resourceManager.isSystemCompatible} 判断环境是否可用。
-     * Android 上 CEF 在宿主进程里跑，这里恒为兼容。</p>
-     */
-    public ResourceManager newResourceManager() {
-        return new ResourceManager();
-    }
-
-    /** LB 的 {@code settings} 对象。字段名要与 LB 源码对应。 */
-    public static class Settings {
-        /** 自定义 User-Agent。 */
-        public String userAgent;
-        /** 缓存目录。Android 上由宿主进程管理，这里仅记录。 */
-        public File cacheDirectory;
-        /** CEF 库所在目录。Android 上无意义。 */
-        public File librariesDirectory;
-        /** 帧率上限。 */
-        public int currentFps = 30;
-        /** OkHttp 客户端，由 LB 的 HttpClient 注入。 */
-        public Object okHttpClient;
-
-        private final List<String> cefSwitches = new ArrayList<>();
-
-        public void appendCefSwitches(String... switches) {
-            for (String s : switches) {
-                if (s != null && !cefSwitches.contains(s)) {
-                    cefSwitches.add(s);
-                }
-            }
-        }
-
-        public List<String> getCefSwitches() {
-            return cefSwitches;
-        }
-    }
-
-    /** 环境兼容性探测结果。 */
-    public static class ResourceManager {
-        /** Android 上恒为 true —— 引擎插件的存在就是保证。 */
-        public boolean isSystemCompatible() {
-            return true;
-        }
-
-        /** 释放。无实际资源，保留供调用。 */
-        public void close() {
-        }
+    /** 当前 JCEF 的 git commit。Android 上无意义，返回 null（与官方「无」一致）。 */
+    public String getJavaCefCommit() throws IOException {
+        return null;
     }
 }
