@@ -137,4 +137,19 @@ public class CefApp {
             instance = null;
         }
     }
+
+    // ── CEF 消息循环 ──
+    //
+    // 上游 JCEF 这些是 native 方法，直接驱动进程内的 CEF 消息泵。
+    // 我们的 CEF 跑在宿主进程（引擎插件）里，MC 侧没有消息循环可泵 ——
+    // 宿主那边的 Cefrium 自己跑在 Android 的 Looper 上。
+    //
+    // 所以这里做成空操作。消费方（LiquidBounce 的 CefBrowserBackend.update）
+    // 每帧调一次，只要不抛异常它就能正常工作 —— 帧是靠 IPC 主动推过来的，
+    // 不需要 MC 侧拉。
+
+    /** 泵一次 CEF 消息循环。Android 架构下由宿主进程自理，这里是空操作。 */
+    public void N_DoMessageLoopWork() {
+        // 故意留空，见上面的说明。
+    }
 }
