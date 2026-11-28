@@ -1,6 +1,30 @@
+/*
+ * MCEF-Android (Forge 1.20.1)
+ * Copyright (C) 2026 Rain_Clay and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * PROVENANCE: the API shape follows JCEF / Chromium Embedded Framework
+ * (BSD-3-Clause). This file is an independent Android implementation and
+ * contains no JCEF source code. Class, package and method names are kept
+ * identical only to satisfy bytecode references from consumers such as
+ * WebDisplays.
+ */
+
 package org.cef.browser;
 
-import org.cef.misc.CefRect;
+import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
 
@@ -9,20 +33,22 @@ import java.util.HashMap;
  *
  * <p><b>它在整条链上的位置</b>：</p>
  * <pre>
- * WebDisplays  ──依赖──▶  com.cinemamod.mcef.MCEFBrowser
+ * WebDisplays  ──依赖──▶  com.mcefandroid.mcef.MCEFBrowser（经 com.cinemamod.mcef 转发）
  *                              └──extends──▶  CefBrowserOsr（本类）
- *                                                  └── JNI ──▶ CefriumBrowser
+ *                                                  └── 抽象方法 ──▶ 子类实现
+ *                                                        └── JNI ──▶ libmcef.so
+ *                                                              └── IPC ──▶ 启动器 Cefrium
  * </pre>
  *
- * <p>JCEF 原本的实现会调用 libcef 的 C++ 接口；Android 上换成 Cefrium 的 JNI。
- * 本类负责保存<b>渲染回调</b>（{@link #onPaint}、{@link #onPopupShow}、
- * {@link #onPopupSize}）所需的公共状态，以及把输入事件、JS 执行、尺寸变更
- * 交给子类实现。</p>
+ * <p>注意<b>本类不直接碰 Cefrium</b>：MC 是纯 OpenJDK，加载不到任何 {@code android.*}。
+ * 它只定义子类必须实现的抽象方法，以及保存渲染回调（{@link #onPaint}、
+ * {@link #onPopupShow}、{@link #onPopupSize}）的签名，让 WebDisplays 那类
+ * 消费方有稳定的覆写入口。</p>
  *
- * <p>设计取舍：这里<b>不</b>按 JCEF 那样把 onPaint 做成内部回调链，因为 Cefrium 的
- * 帧分发方式是 {@code CefriumBrowser.setRenderHandler(handler)} —— 一个浏览器一个
- * 回调。子类（MCEFBrowser）在构造时注册该回调，回调里再调用本类的
- * {@link #onPaint}，从而保持与 JCEF 相同的供 WebDisplays 覆写的入口。</p>
+ * <p><b>帧不是回调推过来的，是子类轮询拉过来的。</b> IPC 桥没有「帧到达」事件：
+ * 子类在纹理被取用时调 {@code getFrameInfo} 查版本号、变了才 {@code copyFrame}，
+ * 然后主动调 {@link #onPaint}。所以不要指望本类的 {@code onPaint} 会被外部触发 ——
+ * 它是给覆写者用的钩子，唯一的调用方是 {@code MCEFBrowser.tick()}。</p>
  */
 public abstract class CefBrowserOsr implements CefBrowser {
 
@@ -68,14 +94,14 @@ public abstract class CefBrowserOsr implements CefBrowser {
      * @param width     像素宽
      * @param height    像素高
      */
-    public abstract void onPaint(CefBrowser browser, boolean popup, CefRect[] dirtyRects,
+    public abstract void onPaint(CefBrowser browser, boolean popup, Rectangle[] dirtyRects,
                                  ByteBuffer buffer, int width, int height);
 
     /** 弹出层显示状态变化。 */
     public abstract void onPopupShow(CefBrowser browser, boolean show);
 
     /** 弹出层尺寸变化。 */
-    public abstract void onPopupSize(CefBrowser browser, CefRect size);
+    public abstract void onPopupSize(CefBrowser browser, Rectangle size);
 
     /** 地址栏等浏览器控件是否被使用。Android 没有浏览器控件，恒 false。 */
     public boolean usingBrowserControls() {

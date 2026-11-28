@@ -1,25 +1,47 @@
+/*
+ * MCEF-Android (Forge 1.20.1)
+ * Copyright (C) 2026 Rain_Clay and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * PROVENANCE: the API shape follows JCEF / Chromium Embedded Framework
+ * (BSD-3-Clause). This file is an independent Android implementation and
+ * contains no JCEF source code. Class, package and method names are kept
+ * identical only to satisfy bytecode references from consumers such as
+ * WebDisplays.
+ */
+
 package org.cef;
 
-import android.content.Context;
-
-import com.cefrium.Cefrium;
+import com.mcefandroid.mcef.nativebridge.McefNative;
 
 /**
- * CefApp —— JCEF 里的进程级入口，这里是 Android 版。
+ * CefApp —— JCEF 里的进程级入口，这里是 Android 版门面。
  *
- * <p><b>与 JCEF 的本质差别</b>：JCEF 里 {@code CefApp.getInstance()} 会去加载
- * libcef 并启动 C++ 侧的消息循环；Android 上这套由 Cefrium SDK 自己完成
- * （{@code CefriumInitProvider} 会在应用启动时自动初始化），
- * 所以本类<b>不启动引擎</b>，只提供一个"引擎是否就绪"的门面。</p>
+ * <p><b>与 JCEF 的本质差别</b>：JCEF 里 {@code CefApp.getInstance()} 会加载 libcef
+ * 并启动 C++ 侧消息循环；本实现里引擎在<b>启动器的 .cefhost 进程</b>中运行，
+ * MC 侧只通过 {@code libmcef.so} 的 IPC 客户端通信。所以本类<b>不启动引擎</b>，
+ * 只提供「引擎是否就绪」的门面。</p>
  *
- * <p>用法（与 WebDisplays 里的一致）：</p>
+ * <p>用法（与 WebDisplays 里一致）：</p>
  * <pre>
  * CefApp app = CefApp.getInstance(settings);   // 幂等
  * CefClient client = app.createClient();
  * </pre>
  *
- * <p>初始化时机：必须保证 {@link Cefrium#initialize(Context)} 已被调用过。
- * 在本项目里由 {@code MCEFAndroid.initialize(Context)} 负责 —— 消费方应先调它。</p>
+ * <p>真正让桥连上需要在更早的地方调
+ * {@code com.mcefandroid.mcef.MCEF.initialize(...)}（由 MCEF 的初始化路径完成）。</p>
  */
 public class CefApp {
 
@@ -50,13 +72,18 @@ public class CefApp {
     }
 
     /**
-     * 引擎是否已初始化。
+     * 引擎是否已就绪。
      *
-     * <p>对应 Cefrium 的 {@code Cefrium.isInitialized()}。返回 false 时创建浏览器
-     * 会一直失败，所以调用方应在此处等待或提示，而不是继续往下建 browser。</p>
+     * <p>对应 {@code McefNative.isInitialized()}，即 IPC 桥是否已连上启动器的
+     * CEF 宿主。返回 false 时创建浏览器会失败，所以调用方应在此判断。</p>
      */
     public boolean isInitialized() {
-        return Cefrium.isInitialized();
+        try {
+            return McefNative.isInitialized();
+        } catch (Throwable t) {
+            // so 没加载起来时 native 方法不可用，按未就绪处理。
+            return false;
+        }
     }
 
     /** 创建客户端（每个浏览器一个，内部持有若干 handler）。 */
@@ -70,10 +97,40 @@ public class CefApp {
     }
 
     /**
+     * 注册自定义协议处理器。
+     *
+     * <p>WebDisplays 用它注册 {@code webdisplays://}：
+     * {@code MCEF.getApp().getHandle().registerSchemeHandlerFactory("webdisplays", "", factory)}</p>
+     *
+     * <p><b>Android 上是 no-op</b>：Cefrium 的拦截层只能放行/拦截，不能注入自定义
+     * 响应体。返回 true 表示「已记录」而非「已生效」—— 返回 false 会让消费方以为
+     * 注册失败而提前 return，反而影响它后续的初始化逻辑。</p>
+     */
+    public boolean registerSchemeHandlerFactory(String schemeName, String domainName,
+                                                org.cef.callback.CefSchemeHandlerFactory factory) {
+        if (schemeName == null || schemeName.isEmpty()) return false;
+        schemeHandlerFactories.put(schemeName, factory);
+        return true;
+    }
+
+    /** 取消注册。 */
+    public boolean unregisterSchemeHandlerFactory(String schemeName, String domainName) {
+        return schemeHandlerFactories.remove(schemeName) != null;
+    }
+
+    /** 已注册的协议工厂（诊断用）。 */
+    public java.util.Map<String, org.cef.callback.CefSchemeHandlerFactory> getSchemeHandlerFactories() {
+        return schemeHandlerFactories;
+    }
+
+    private final java.util.Map<String, org.cef.callback.CefSchemeHandlerFactory> schemeHandlerFactories =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
      * 释放全局资源。
      *
-     * <p>Android 上 Cefrium 的关闭由进程生命周期决定，这里只清掉单例引用，
-     * 不调 {@code Cefrium.shutdown()} —— 那会让同进程其它浏览器一起失效。</p>
+     * <p>只清掉单例引用，不调 {@code McefNative.shutdown()} —— 那会断开 IPC，
+     * 让同进程里其它浏览器一起失效。</p>
      */
     public void dispose() {
         synchronized (CefApp.class) {

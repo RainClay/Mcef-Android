@@ -1,6 +1,30 @@
+/*
+ * MCEF-Android (Forge 1.20.1)
+ * Copyright (C) 2026 Rain_Clay and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * PROVENANCE: the API shape follows JCEF / Chromium Embedded Framework
+ * (BSD-3-Clause). This file is an independent Android implementation and
+ * contains no JCEF source code. Class, package and method names are kept
+ * identical only to satisfy bytecode references from consumers such as
+ * WebDisplays.
+ */
+
 package org.cef.browser;
 
-import org.cef.misc.CefRect;
+import java.awt.Rectangle;
 import java.util.HashMap;
 
 /**
@@ -9,7 +33,7 @@ import java.util.HashMap;
  * <p><b>为什么需要它</b>：WebDisplays 这类 mod 直接依赖 JCEF 的 Java 绑定（{@code org.cef.*}）。
  * 但 JCEF 的作用只是把 libcef 包一层 Java API，Android 上我们又不能跑 JCEF —— 我们用 JNI
  * 直接接 Cefrium（{@code com.cefrium.CefriumBrowser}）。所以这一层只保留 <b>API 形状</b>，
- * 实现全部转发给 Cefrium 后端（见 {@code com.cinemamod.mcef.MCEFBrowser}）。</p>
+ * 实现全部转发给 Cefrium 后端（见 {@code com.mcefandroid.mcef.MCEFBrowser}（消费方经 com.cinemamod.mcef 转发））。</p>
  *
  * <p><b>方法范围</b>：只声明消费方真正调用的成员，不做"JCEF 全集"。依据是实际 grep 出来的调用：
  * WebDisplays 用 loadURL / executeJavaScript / resize / close / isPageLoading 等 14 个，
@@ -55,7 +79,7 @@ public interface CefBrowser {
      * 视图边界。JCEF 里是 AWT 组件的位置，Android 上没有 AWT，
      * 返回一个 0,0,width,height 的矩形供调用方读取尺寸即可。
      */
-    CefRect getBounds();
+    Rectangle getBounds();
 
     /** 页面内查询字符串（JCEF 的 window.cefQuery），结果走回调。 */
     void sendQuery(String query, int queryId);

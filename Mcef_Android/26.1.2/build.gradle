@@ -1,28 +1,96 @@
-// mcef-android —— 在 Android 上把 Cefrium 包装成 JCEF API（MCEF 的 Android 移植）
+// mcef-android —— 把 Cefrium 包装成 JCEF API，跑在 Fabric / MC 26.1.2 上
 //
-// 依赖全部用本地 libs/ 下的 jar（compileOnly）：
-//   cefrium-sdk-*.jar   Cefrium 的 classes.jar（从 AAR 里解出来）
-//   minecraft-*.jar     MC 本体，提供 RenderSystem / blaze3d
-//   lwjgl*-3.4.1.jar    glGenTextures 等
-//   android.jar         Handler / Looper / Log
-//
-// 这样构建不依赖 Loom、不需要联网拉 AAR，便于快速验证编译。
+// 26.x 与 1.x 的 Fabric 插件配置有三处不同（照抄 1.20.1 会构建失败）：
+//   1. 插件 id 是 net.fabricmc.fabric-loom（没有 -remap 后缀）
+//   2. 依赖用 implementation 而不是 modImplementation
+//   3. 不写 mappings 行 —— 26.1 起 MC 不再混淆，官方类名直接可用
 
 plugins {
-    id 'java-library'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
 }
 
-java {
-    // MC 26.1.2 的 class 文件是 Java 25（version 69），编译期读它必须 >= 25。
-    sourceCompatibility = JavaVersion.VERSION_25
-    targetCompatibility = JavaVersion.VERSION_25
+version = project.version
+group = project.group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    // MC 26.x 传递依赖的 org.lwjgl:lwjgl-freetype:3.4.1-mojang-2.15.0.3
+    // 是 Mojang 自己对 LWJGL 的 rebuild，只在下面这个仓库里有。
+    // 必须放在 mavenCentral 之前 —— Gradle 按声明顺序查找，
+    // 放后面会因为 mavenCentral 返回「未找到」而整体失败。
+    maven {
+        name = 'MojangLibraries'
+        url = 'https://libraries.minecraft.net/'
+    }
+    // org.lwjgl:lwjgl-freetype:3.4.1-mojang-2.15.0.3 是 Mojang 对 LWJGL 的
+    // rebuild，只存在于 libraries.minecraft.net。Loom 把 MC 的传递依赖交给
+    // Gradle 常规解析，而 Gradle 的元数据校验要求仓库有 maven-metadata 索引
+    // —— Minecraft 的 maven 不提供，于是无论怎么声明仓库都解析不到。
+    //
+    // 折中办法：把这个 artifact 预先拉进本地仓库，用 file:// 暴露给 Gradle。
+    // 只有这一个包需要，其它依赖照常走网络。
+    // Mojang 对 LWJGL 的 rebuild（lwjgl-freetype:3.4.1-mojang-2.15.0.3）
+    // 只在 libraries.minecraft.net 上，而那个 maven 没有 Gradle 需要的
+    // 元数据索引 —— 声明多少次仓库都解析不到。
+    //
+    // 这里的办法：把 jar 下载到 libs/，用 flatDir 暴露。同时用
+    // resolutionStrategy 把 MC 带来的那个坐标重定向到本地文件。
+    flatDir {
+        name = 'LocalLibs'
+        dirs 'libs'
+    }
+    mavenCentral()
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+}
+
+// Mojang 的 lwjgl-freetype rebuild 解析不到（那个 maven 没有 Gradle 要的
+// 元数据索引）。这里把它排除掉，改用 libs/ 里的本地 jar。
+configurations.all { cfg ->
+    cfg.exclude group: 'org.lwjgl', module: 'lwjgl-freetype'
 }
 
 dependencies {
-    compileOnly fileTree(dir: 'libs', include: ['*.jar'])
+    // Mojang rebuild 的 freetype（见上）。用文件依赖补回来，
+    // 这样 compileClasspath 上仍有 org.lwjgl.freetype.* 的符号。
+    implementation files('libs/lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar')
+
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    // fabric-api 是模块化聚合包，但本工程要用 HudRenderCallback，
+    // 它住在 rendering 模块里 —— 聚合包有时不把它带进来，
+    // 显式声明一次最稳（版本与聚合包 POM 里声明的一致）。
+    implementation "net.fabricmc.fabric-api:fabric-rendering-v1:23.3.1+e9207d814c"
+
+    // OkHttp / Okio：只给 LiquidBounce 适配层里的 OkHttpProgressInterceptor 用。
+    // 运行期由使用方提供，所以是 compileOnly。
+    compileOnly 'com.squareup.okhttp3:okhttp:4.12.0'
+    compileOnly 'com.squareup.okio:okio:3.9.0'
+}
+
+java {
+    // MC 26.x 的 class 文件是 Java 25（version 69）。
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    withSourcesJar()
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
-    options.compilerArgs << '-Xlint:-deprecation' << '-Xlint:-unchecked' << '-Xlint:-options'
+    it.options.encoding = 'UTF-8'
+    it.options.release = 25
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
 }

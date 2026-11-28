@@ -1,23 +1,17 @@
+/*
+ * MCEF for Android —— 上游 CinemaMod 包名适配
+ * Copyright (C) 2026 Rain_Clay and contributors
+ * GPL-3.0-or-later；详见项目根目录 LICENSE。
+ */
+
 package com.cinemamod.mcef;
 
 import org.cef.CefClient;
 
-/**
- * MCEFClient —— 上游 MCEF 里的 "客户端"，本质是 {@link CefClient} 的持有者。
- *
- * <p>保留独立类是为了 WebDisplays 的构造签名 {@code WDClientBrowser(MCEFClient, ...)}
- * 不用改。所有 handler 注册都转发给内部的 {@link CefClient}。</p>
- */
-public class MCEFClient {
-
-    private final CefClient delegate;
+/** {@code com.mcefandroid.mcef.MCEFClient} 的包名适配（直接继承）。 */
+public class MCEFClient extends com.mcefandroid.mcef.MCEFClient {
 
     public MCEFClient(CefClient delegate) {
-        this.delegate = delegate == null ? new CefClient() : delegate;
-    }
-
-    /** 内部真正的 CefClient。 */
-    public CefClient getHandle() {
-        return delegate;
+        super(delegate);
     }
 }

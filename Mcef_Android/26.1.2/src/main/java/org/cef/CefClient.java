@@ -1,5 +1,30 @@
+/*
+ * MCEF-Android (Forge 1.20.1)
+ * Copyright (C) 2026 Rain_Clay and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * PROVENANCE: the API shape follows JCEF / Chromium Embedded Framework
+ * (BSD-3-Clause). This file is an independent Android implementation and
+ * contains no JCEF source code. Class, package and method names are kept
+ * identical only to satisfy bytecode references from consumers such as
+ * WebDisplays.
+ */
+
 package org.cef;
 
+import org.cef.handler.CefContextMenuHandler;
 import org.cef.handler.CefDisplayHandler;
 import org.cef.handler.CefLoadHandler;
 import org.cef.handler.CefMessageRouterHandlerAdapter;
@@ -23,6 +48,29 @@ public class CefClient {
     private final List<CefDisplayHandler> displayHandlers = new ArrayList<>();
     private final List<CefQueryCallbackHandler> queryHandlers = new ArrayList<>();
     private final List<CefResourceHandler> resourceHandlers = new ArrayList<>();
+    private final List<CefContextMenuHandler> contextMenuHandlers = new ArrayList<>();
+
+    /**
+     * 添加右键菜单回调。
+     *
+     * <p>Android 侧不弹原生菜单，handler 会被保存但不会被调用 ——
+     * 保留是为了让注册它的消费方（如 LiquidBounce 的 MCEF）能正常运行。</p>
+     */
+    public void addContextMenuHandler(CefContextMenuHandler handler) {
+        if (handler != null && !contextMenuHandlers.contains(handler)) {
+            contextMenuHandlers.add(handler);
+        }
+    }
+
+    /** 移除右键菜单回调。 */
+    public boolean removeContextMenuHandler(CefContextMenuHandler handler) {
+        return contextMenuHandlers.remove(handler);
+    }
+
+    /** 取已注册的右键菜单回调（供将来接 Cefrium 的菜单事件）。 */
+    public List<CefContextMenuHandler> getContextMenuHandlers() {
+        return contextMenuHandlers;
+    }
 
     /** 添加页面加载回调。 */
     public void addLoadHandler(CefLoadHandler handler) {
@@ -57,6 +105,30 @@ public class CefClient {
     public void addMessageRouterHandler(CefMessageRouterHandlerAdapter handler) {
         if (handler != null && !queryHandlers.contains(handler)) {
             queryHandlers.add(handler);
+        }
+    }
+
+    /**
+     * 添加消息路由器（JCEF 的注册方式）。
+     *
+     * <p>WebDisplays 的实际调用：
+     * {@code client.getHandle().addMessageRouter(CefMessageRouter.create(WDRouter.INSTANCE))}。
+     * 这里把路由器里的处理器取出来放进本 client 的查询列表 —— 桥接层只认列表。</p>
+     */
+    public void addMessageRouter(org.cef.browser.CefMessageRouter router) {
+        if (router == null) return;
+        CefQueryCallbackHandler h = router.getHandler();
+        if (h != null && !queryHandlers.contains(h)) {
+            queryHandlers.add(h);
+        }
+    }
+
+    /** 移除消息路由器。 */
+    public void removeMessageRouter(org.cef.browser.CefMessageRouter router) {
+        if (router == null) return;
+        CefQueryCallbackHandler h = router.getHandler();
+        if (h != null) {
+            queryHandlers.remove(h);
         }
     }
 
