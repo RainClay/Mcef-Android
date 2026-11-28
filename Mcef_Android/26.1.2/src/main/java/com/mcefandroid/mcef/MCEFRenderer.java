@@ -75,6 +75,26 @@ import static org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE;
  */
 public class MCEFRenderer {
 
+    /**
+     * 帧监听器。
+     *
+     * <p>每收到一帧就回调一次，参数是<b>未修改</b>的 BGRA buffer。
+     * 给需要自己消费像素的转发层用（例如 LiquidBounce 那侧要把它上传到
+     * 26.x 的 GpuTexture）。本体自己的 GL 上传照常进行，两者互不影响。</p>
+     *
+     * <p>回调在渲染线程，实现里不要做重活。</p>
+     */
+    public interface FrameListener {
+        void onFrame(ByteBuffer bgra, int width, int height);
+    }
+
+    private volatile FrameListener frameListener;
+
+    /** 注册帧监听器（只保留一个，后注册的覆盖前面的）。 */
+    public void setFrameListener(FrameListener listener) {
+        this.frameListener = listener;
+    }
+
     private static final Logger LOGGER = LogManager.getLogger("MCEF/Renderer");
 
     private final boolean transparent;
@@ -131,6 +151,21 @@ public class MCEFRenderer {
      */
     public void onPaint(ByteBuffer buffer, int width, int height) {
         if (buffer == null || width <= 0 || height <= 0) return;
+
+        // 先把原始 BGRA 帧交给外部监听器 —— 必须在下面的 R/B 交换之前，
+        // 否则拿到的是已经改过的数据。
+        //
+        // 用 duplicate() 而不是直接传 buffer：监听器可能移动 position，
+        // 而下面的 GL 上传依赖原始 position。
+        final FrameListener fl = frameListener;
+        if (fl != null) {
+            try {
+                fl.onFrame(buffer.duplicate(), width, height);
+            } catch (Throwable t) {
+                // 监听器出错不能拖垮渲染。
+            }
+        }
+
         if (textureId[0] == 0) {
             // 正常情况下 tick() 会先 initialize()，走到这里说明调用方顺序错了。
             // 用 debug 级别避免刷屏（每帧一条会淹掉日志）。

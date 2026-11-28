@@ -28,6 +28,8 @@ public class MCEFDownloadManager {
 
     public int hostCounter = 0;
 
+    private volatile net.ccbluex.liquidbounce.mcef.listeners.MCEFProgressListener progressListener;
+
     private final MCEFSettings settings;
 
     public MCEFDownloadManager(MCEFSettings settings) {
@@ -61,6 +63,23 @@ public class MCEFDownloadManager {
     /** 下载 JCEF。Android 上无意义，保留供调用。 */
     public void downloadJcef() throws IOException {
         // 引擎在 APK 里，没有可下载的东西。
+    }
+
+    /**
+     * 注册下载进度回调。
+     *
+     * <p>LB 在 {@code CefBrowserBackend} 里注册它，把下载进度转到自己的
+     * Task 系统。Android 上没有下载步骤，所以这个监听器<b>不会被触发</b>
+     * —— 保留是为了让 LB 的调用点能通过。</p>
+     */
+    public void registerProgressListener(
+            net.ccbluex.liquidbounce.mcef.listeners.MCEFProgressListener listener) {
+        this.progressListener = listener;
+    }
+
+    /** 当前注册的进度回调。 */
+    public net.ccbluex.liquidbounce.mcef.listeners.MCEFProgressListener getProgressListener() {
+        return progressListener;
     }
 
     /** 可用主机列表。官方用于分布式下载，这里返回空数组。 */

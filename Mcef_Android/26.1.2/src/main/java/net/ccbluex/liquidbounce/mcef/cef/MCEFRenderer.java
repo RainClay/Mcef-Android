@@ -6,74 +6,232 @@
 
 package net.ccbluex.liquidbounce.mcef.cef;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
 import net.minecraft.client.gui.render.TextureSetup;
 
+import java.nio.ByteBuffer;
+
 /**
- * LB 侧的渲染器门面。
+ * LB 侧的渲染器门面 —— 把本体的 CPU 帧喂进 26.x 的 GPU 渲染管线。
  *
- * <p>本体 {@code com.mcefandroid.mcef.MCEFRenderer} 持有 GL 纹理 ID，
- * 而 LB 是新的渲染管线（{@code GpuTextureView} + {@code GpuSampler}），
- * 两者类型不同，没法直接透传。这里做转换层。</p>
+ * <h3>为什么要这一层</h3>
  *
- * <p><b>关键约束</b>：LB 的 {@code CefBrowser.kt:169} 写的是
- * {@code renderer.textureSetup!!} —— Kotlin 的非空断言，返回 null 会 NPE。
- * 所以未就绪时必须给一个合法的占位值，而不是 null。</p>
+ * <p>本体 {@code com.mcefandroid.mcef.MCEFRenderer} 用的是老式裸 GL 纹理
+ * （{@code glGenTextures} + {@code glTexImage2D}），而 26.x 换成了
+ * {@code GpuDevice}/{@code GpuTexture} 抽象层。两者类型不通，必须转换。</p>
+ *
+ * <h3>数据通路</h3>
+ *
+ * <pre>
+ * CEF (host 进程)  --IPC-->  byte[] BGRA 帧
+ *       --> ByteBuffer
+ *       --> CommandEncoder.writeToTexture(GpuTexture, ByteBuffer, RGBA, ...)
+ *       --> GpuTexture
+ *       --> GpuTextureView + GpuSampler
+ *       --> TextureSetup   （交给 LB 画）
+ * </pre>
+ *
+ * <h3>坑</h3>
+ *
+ * <ul>
+ *   <li>LB 的 {@code CefBrowser.kt:169} 是 {@code textureSetup!!} ——
+ *       任何时候都不能返回 null。</li>
+ *   <li>CEF 给的是 BGRA，{@code TextureFormat.RGBA8} 要 RGBA，
+ *       所以上传前要逐像素换序。</li>
+ *   <li>{@code GpuTexture} 一旦创建就不能改尺寸 —— 画面尺寸变了要重建。</li>
+ * </ul>
  */
 public class MCEFRenderer {
 
     private final com.mcefandroid.mcef.MCEFRenderer delegate;
 
+    // 26.x 的 GPU 资源。尺寸变化时整体重建。
+    private GpuTexture texture;
+    private GpuTextureView textureView;
+    private GpuSampler sampler;
+    private TextureSetup textureSetup;
+    private int allocatedWidth;
+    private int allocatedHeight;
+
+    /** 复用同一个 ByteBuffer，避免每帧分配几 MB。 */
+    private ByteBuffer uploadBuffer;
+
     public MCEFRenderer(com.mcefandroid.mcef.MCEFRenderer delegate) {
         this.delegate = delegate;
+        if (delegate != null) {
+            // 挂上帧监听：CEF 每来一帧就顺手传给 26.x 的 GPU 纹理。
+            // 本体自己的裸 GL 上传照常跑，两条路互不影响。
+            delegate.setFrameListener(this::uploadFrame);
+        }
     }
 
     public com.mcefandroid.mcef.MCEFRenderer getDelegate() {
         return delegate;
     }
 
-    /** 底层 GL 纹理 ID。 */
+    /** 底层裸 GL 纹理 ID。仍保留，某些路径可能还需要。 */
     public int getTextureId() {
         return delegate == null ? 0 : delegate.getTextureID();
     }
 
-    /**
-     * 纹理是否已就绪（CEF 至少上传过一帧）。
-     *
-     * <p>LB 用这个判断能不能取 {@link #getTextureSetup()}。</p>
-     */
+    /** 纹理是否已就绪（CEF 至少上传过一帧）。 */
     public boolean isTextureReady() {
-        return delegate != null && delegate.getTextureID() > 0;
+        return textureSetup != null;
     }
 
-    /** 是否有内容。本体里「未绘制」等价于纹理 ID 为 0。 */
+    /** 是否有内容。 */
     public boolean isUnpainted() {
         return !isTextureReady();
     }
 
-    /**
-     * 像素排列是否为 BGRA。
-     *
-     * <p>CEF 的 OSR 输出就是 BGRA，恒 true。</p>
-     */
+    /** CEF 的 OSR 输出是 BGRA，恒 true。 */
     public boolean isBGRA() {
         return true;
     }
 
     /**
-     * 纹理绑定信息。
+     * 纹理绑定信息。LB 拿它画画。
      *
-     * <p>本体走的是裸 GL 纹理 ID，而 {@code TextureSetup} 要的是
-     * {@code GpuTextureView} + {@code GpuSampler}。26.x 的渲染管线里
-     * 没有从裸 ID 反查这两个的公开途径，所以这里返回
-     * {@link TextureSetup#noTexture()}（官方表示「无纹理」的合法值）。</p>
-     *
-     * <p>效果：LB 那侧拿到的是一张空纹理，不会崩，但画面是空白。
-     * 要让 LB 真正显示出网页内容，需要在 Android 上把 CEF 的帧
-     * 走 {@code GpuTexture} 上传 —— 那是接 WebView 后端时要补的部分。</p>
-     *
-     * <p>不返回 null 的原因见类注释：LB 用了 {@code !!}。</p>
+     * <p>永远不返回 null —— LB 用了 {@code !!}。未就绪时返回
+     * {@link TextureSetup#noTexture()}。</p>
      */
     public TextureSetup getTextureSetup() {
-        return TextureSetup.noTexture();
+        return textureSetup != null ? textureSetup : TextureSetup.noTexture();
+    }
+
+    /**
+     * 把一帧 BGRA 像素上传到 GPU。
+     *
+     * <p>由 {@code MCEFBrowser.tick()} 每帧调用。尺寸变化时重建纹理。</p>
+     *
+     * @param bgra   BGRA 排列的像素，长度必须是 width*height*4
+     * @param width  宽
+     * @param height 高
+     */
+    public void uploadFrame(ByteBuffer bgra, int width, int height) {
+        if (bgra == null || width <= 0 || height <= 0) {
+            return;
+        }
+        final int needed = width * height * 4;
+        if (bgra.remaining() < needed) {
+            return;
+        }
+
+        // 尺寸变了要重建 —— GpuTexture 创建后尺寸不可改。
+        if (texture == null || width != allocatedWidth || height != allocatedHeight) {
+            recreate(width, height);
+        }
+        if (texture == null) {
+            return;
+        }
+
+        // BGRA -> RGBA。
+        //
+        // 不能直接在调用方传进来的 buffer 上改（那是 CEF 的帧缓冲），
+        // 所以拷到自己的复用 buffer 里再换序。
+        if (uploadBuffer == null || uploadBuffer.capacity() < needed) {
+            uploadBuffer = ByteBuffer.allocateDirect(needed);
+        }
+        uploadBuffer.clear();
+        final ByteBuffer src = bgra.duplicate();
+        src.position(0);
+        src.limit(needed);
+        for (int i = 0; i < needed; i += 4) {
+            final byte b = src.get(i);
+            final byte g = src.get(i + 1);
+            final byte r = src.get(i + 2);
+            final byte a = src.get(i + 3);
+            uploadBuffer.put(i, r);
+            uploadBuffer.put(i + 1, g);
+            uploadBuffer.put(i + 2, b);
+            uploadBuffer.put(i + 3, a);
+        }
+        uploadBuffer.position(0);
+
+        try {
+            final GpuDevice device = RenderSystem.getDevice();
+            if (device == null) {
+                return;
+            }
+            final CommandEncoder encoder = device.createCommandEncoder();
+            // 9 个参数：(texture, buffer, format, mipLevel, x, y, width, height, depthOrLayer)
+            encoder.writeToTexture(
+                    texture,
+                    uploadBuffer,
+                    NativeImage.Format.RGBA,
+                    0,          // mipLevel
+                    0, 0,       // x, y
+                    width, height,
+                    0);         // depthOrLayer
+        } catch (Throwable ignored) {
+            // 上传失败不该中断渲染循环。下一帧会重试。
+        }
+    }
+
+    /** 按当前尺寸重建 GPU 资源。 */
+    private void recreate(int width, int height) {
+        closeGpuResources();
+        try {
+            final GpuDevice device = RenderSystem.getDevice();
+            if (device == null) {
+                return;
+            }
+            texture = device.createTexture(
+                    "mcef-browser",
+                    GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                    TextureFormat.RGBA8,
+                    width, height,
+                    1,   // depthOrLayers
+                    1);  // mipLevels
+            textureView = device.createTextureView(texture);
+            sampler = device.createSampler(
+                    AddressMode.CLAMP_TO_EDGE,
+                    AddressMode.CLAMP_TO_EDGE,
+                    FilterMode.LINEAR,
+                    FilterMode.LINEAR,
+                    1,                    // maxAnisotropy
+                    java.util.OptionalDouble.empty());
+            textureSetup = new TextureSetup(textureView, textureView, textureView,
+                    sampler, sampler, sampler);
+            allocatedWidth = width;
+            allocatedHeight = height;
+        } catch (Throwable ignored) {
+            closeGpuResources();
+        }
+    }
+
+    /** 释放 GPU 资源。 */
+    public void close() {
+        closeGpuResources();
+    }
+
+    private void closeGpuResources() {
+        if (textureView != null) {
+            try {
+                textureView.close();
+            } catch (Throwable ignored) {
+            }
+            textureView = null;
+        }
+        if (texture != null) {
+            try {
+                texture.close();
+            } catch (Throwable ignored) {
+            }
+            texture = null;
+        }
+        sampler = null;
+        textureSetup = null;
+        allocatedWidth = 0;
+        allocatedHeight = 0;
     }
 }

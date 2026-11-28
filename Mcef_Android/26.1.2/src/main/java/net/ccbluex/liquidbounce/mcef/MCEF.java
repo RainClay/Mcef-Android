@@ -6,9 +6,9 @@
 
 package net.ccbluex.liquidbounce.mcef;
 
-import com.mcefandroid.mcef.MCEFApp;
-import com.mcefandroid.mcef.MCEFClient;
+import net.ccbluex.liquidbounce.mcef.cef.MCEFApp;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowser;
+import net.ccbluex.liquidbounce.mcef.cef.MCEFClient;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserAndroid;
 import net.ccbluex.liquidbounce.mcef.cef.MCEFBrowserSettings;
 import org.slf4j.Logger;
@@ -39,6 +39,8 @@ public final class MCEF {
     private final List<MCEFBrowser> browsers = new ArrayList<>();
     private volatile MCEFDownloadManager resourceManager;
     private volatile boolean initialized;
+    private volatile MCEFApp lbApp;
+    private volatile MCEFClient lbClient;
 
     private MCEF() {
     }
@@ -97,12 +99,26 @@ public final class MCEF {
         initialized = false;
     }
 
+    /** 返回 LB 侧的包装类型（LB 的字节码要求 cef/MCEFApp）。 */
     public MCEFApp getApp() {
-        return com.mcefandroid.mcef.MCEF.getApp();
+        if (lbApp == null) {
+            final com.mcefandroid.mcef.MCEFApp a = com.mcefandroid.mcef.MCEF.getApp();
+            if (a != null) {
+                lbApp = new MCEFApp(a.getHandle());
+            }
+        }
+        return lbApp;
     }
 
+    /** 返回 LB 侧的包装类型（LB 的字节码要求 cef/MCEFClient）。 */
     public MCEFClient getClient() {
-        return com.mcefandroid.mcef.MCEF.getClient();
+        if (lbClient == null) {
+            final com.mcefandroid.mcef.MCEFClient c = com.mcefandroid.mcef.MCEF.getClient();
+            if (c != null) {
+                lbClient = new MCEFClient(c.getHandle());
+            }
+        }
+        return lbClient;
     }
 
     /** 三参数重载（官方也有）。默认尺寸取 1280x720。 */
