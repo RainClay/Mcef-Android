@@ -204,15 +204,21 @@ public class MCEFRenderer {
                 return;
             }
             final CommandEncoder encoder = device.createCommandEncoder();
-            // 9 个参数：(texture, buffer, format, mipLevel, x, y, width, height, depthOrLayer)
+            // 参数顺序（从字节码的 iload 位置反推出来的，文档没写清）：
+            //   (texture, buffer, format, mipLevel, ?, x, y, width, height)
+            //
+            // 第 5 个参数不用，但必须占位 —— 之前少传一个，导致
+            // width 被当成 y、height 被当成 width，报
+            //   "Dest texture (1280x720) is not large enough to write
+            //    a rectangle of 720x0 at 0x1280"
             encoder.writeToTexture(
                     texture,
                     uploadBuffer,
                     NativeImage.Format.RGBA,
                     0,          // mipLevel
+                    0,          // 未使用，占位
                     0, 0,       // x, y
-                    width, height,
-                    0);         // depthOrLayer
+                    width, height);
         } catch (Throwable t) {
             // 上传失败不该中断渲染循环，但必须记录下来 —— 之前静默吞掉，
             // 表现就是「画面全黑且日志里什么都没有」。
