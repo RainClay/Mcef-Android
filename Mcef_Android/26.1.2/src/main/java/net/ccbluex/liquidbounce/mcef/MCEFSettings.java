@@ -6,6 +6,8 @@
 
 package net.ccbluex.liquidbounce.mcef;
 
+import okhttp3.OkHttpClient;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,8 +30,7 @@ public class MCEFSettings {
     private File cacheDirectory;
     private File librariesDirectory;
     private MultiPartDownloadConfig multiPartDownloadConfig;
-    /** 用 Object 而不是 OkHttpClient：本模块对 okhttp 是 compileOnly。 */
-    private Object okHttpClient;
+    private OkHttpClient okHttpClient;
 
     public List<String> getHosts() {
         return hosts;
@@ -107,11 +108,11 @@ public class MCEFSettings {
         this.multiPartDownloadConfig = config;
     }
 
-    public Object getOkHttpClient() {
+    public OkHttpClient getOkHttpClient() {
         return okHttpClient;
     }
 
-    public void setOkHttpClient(Object okHttpClient) {
+    public void setOkHttpClient(OkHttpClient okHttpClient) {
         this.okHttpClient = okHttpClient;
     }
 }
