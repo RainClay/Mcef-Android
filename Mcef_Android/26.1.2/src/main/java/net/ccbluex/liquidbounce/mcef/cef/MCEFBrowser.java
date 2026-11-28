@@ -41,6 +41,7 @@ public class MCEFBrowser implements BrowserBackend {
     private volatile int height;
     private volatile boolean valid = true;
     private volatile MCEFRenderer lbRenderer;
+    private volatile long lastPumpNanos;
 
     /** 上一次派发出去的画面尺寸，用来判断是否需要重新分配缓冲。 */
     private int lastPaintedWidth = -1;
@@ -62,9 +63,11 @@ public class MCEFBrowser implements BrowserBackend {
 
     /** LB 侧的渲染器包装。每次调用返回同一个实例（LB 会持有它）。 */
     public MCEFRenderer getRenderer() {
+        pumpIfNeeded();
         if (lbRenderer == null) {
             lbRenderer = new MCEFRenderer(
                     (com.mcefandroid.mcef.MCEFRenderer) delegate.getRenderer());
+            lbRenderer.setBrowserOwner(this);
         }
         return lbRenderer;
     }
@@ -101,6 +104,37 @@ public class MCEFBrowser implements BrowserBackend {
     }
 
     /**
+     * 主动拉一次帧。
+     *
+     * <p><b>为什么要这个</b>：LB 的 {@code CefBrowser} 从不调用
+     * {@code browserApi.tick()} —— 它只在 {@code texture} 属性里读
+     * {@code renderer.getTextureSetup()}。而我们的帧要靠 tick() 去
+     * 宿主进程拉（IPC 是应答式的，不是我推你收）。
+     *
+     * <p>不补这一步，表现就是：宿主进程一直在推帧（mcef-bridge.log 里
+     * 能看到 frame hdr #N），但 MC 侧永远拿不到，画面全黑。</p>
+     *
+     * <p>节流到最多每 16ms 一次 —— LB 在一帧里可能多次读 texture 属性。</p>
+     */
+    /** 供 MCEFRenderer 调用的公开入口。 */
+    public void pumpIfNeededPublic() {
+        pumpIfNeeded();
+    }
+
+    private void pumpIfNeeded() {
+        final long now = System.nanoTime();
+        if (now - lastPumpNanos < 16_000_000L) {
+            return;
+        }
+        lastPumpNanos = now;
+        try {
+            delegate.tick();
+        } catch (Throwable ignored) {
+            // 拉帧失败不该中断渲染，下一帧会重试。
+        }
+    }
+
+    /**
      * 每帧调用。把本体的「是否需要重绘」转成 LB 的 paint 回调。
      *
      * <p>这里不复制像素 —— LB 只读 {@code width/height} 做尺寸比对；
@@ -109,6 +143,7 @@ public class MCEFBrowser implements BrowserBackend {
      */
     public void tick() {
         delegate.tick();
+        pumpIfNeeded();
 
         final int w = delegate.getBounds().width;
         final int h = delegate.getBounds().height;

@@ -64,6 +64,13 @@ public class MCEFRenderer {
 
     private final com.mcefandroid.mcef.MCEFRenderer delegate;
 
+    /** 所属浏览器，用来主动拉帧。setBrowserOwner 设置。 */
+    private MCEFBrowser owner;
+
+    public void setBrowserOwner(MCEFBrowser browser) {
+        this.owner = browser;
+    }
+
     // 26.x 的 GPU 资源。尺寸变化时整体重建。
     private GpuTexture texture;
     private GpuTextureView textureView;
@@ -115,6 +122,10 @@ public class MCEFRenderer {
      * {@link TextureSetup#noTexture()}。</p>
      */
     public TextureSetup getTextureSetup() {
+        // 主动拉一次帧。LB 从不调 tick()，这里是我们唯一的驱动点。
+        if (owner != null) {
+            owner.pumpIfNeededPublic();
+        }
         if (textureSetup == null) {
             if (frameCounter <= 5) {
                 LOG.warn("getTextureSetup 被调用但还没有纹理（frameCounter={}）", frameCounter);
