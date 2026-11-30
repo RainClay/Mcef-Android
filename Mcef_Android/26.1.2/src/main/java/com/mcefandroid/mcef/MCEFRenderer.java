@@ -90,9 +90,27 @@ public class MCEFRenderer {
 
     private volatile FrameListener frameListener;
 
+    /**
+     * 暂停时置 true：只把帧交给监听器，不做 GL 上传。
+     *
+     * <p>MC 暂停时会停止渲染主循环，此时往纹理上传偶发崩溃
+     * （libmobileglues 的 memcpy 越界）。但消费方（LiquidBounce）
+     * 的界面本身就是暂停态，还需要帧数据 —— 所以数据照给，只是不进 GL。</p>
+     */
+    private volatile boolean skipUpload;
+
     /** 注册帧监听器（只保留一个，后注册的覆盖前面的）。 */
     public void setFrameListener(FrameListener listener) {
         this.frameListener = listener;
+    }
+
+    /** 暂停时置 true，恢复时置 false。 */
+    public void setSkipUpload(boolean skip) {
+        this.skipUpload = skip;
+    }
+
+    public boolean isSkipUpload() {
+        return skipUpload;
     }
 
     private static final Logger LOGGER = LogManager.getLogger("MCEF/Renderer");
@@ -164,6 +182,11 @@ public class MCEFRenderer {
             } catch (Throwable t) {
                 // 监听器出错不能拖垮渲染。
             }
+        }
+
+        // 暂停态：帧已经交给监听器了（上面那段），不再进 GL。
+        if (skipUpload) {
+            return;
         }
 
         if (textureId[0] == 0) {

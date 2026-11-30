@@ -511,7 +511,17 @@ public class MCEFBrowser extends CefBrowserOsr {
             // 此时 glTexImage2D 上传会在驱动内部崩（libmobileglues memcpy）。
             // renderer.getTextureID() 里也有同样的门，这里是第二道 ——
             // 暂停时可能还有别的路径（如 query 回调）触发 tick。
-            if (isGamePaused()) return;
+            // 暂停时**不能**整个跳过 tick。
+            //
+            // 这条检查原本是为 WebDisplays 加的：暂停菜单会让 MC 停止渲染，
+            // 此时往纹理上传偶发崩溃（libmobileglues 的 memcpy 越界）。
+            //
+            // 但 LiquidBounce 的 ClickGUI / HUD 本身就是暂停态下的界面，
+            // 一旦跳过 tick 就再也拉不到帧 —— 表现是「按 ESC 之后界面卡死」。
+            //
+            // 折中：暂停时仍然派发生命周期事件与拉帧，只是不上传纹理
+            // （上传那步由下面的 peekTextureID 与 renderer 自己判断）。
+            final boolean paused = isGamePaused();
 
             // 派发生命周期与加载事件。
             //
@@ -547,7 +557,13 @@ public class MCEFBrowser extends CefBrowserOsr {
                 LOGGER.warn("dispatch lifecycle events failed", t);
             }
 
+            // 暂停态：让渲染器跳过 GL 上传，但帧照拉 ——
+            // 消费方的界面本身就在暂停态下显示。
+            renderer.setSkipUpload(paused);
+            // 暂停时不初始化纹理（那是 GL 操作），等恢复后再建。
+            // 但只有「还没建过」才跳过 —— 已建好的继续用。
             if (renderer.peekTextureID() == 0) {
+                if (paused) return;
                 renderer.initialize();
                 if (renderer.peekTextureID() == 0) return;
             }
