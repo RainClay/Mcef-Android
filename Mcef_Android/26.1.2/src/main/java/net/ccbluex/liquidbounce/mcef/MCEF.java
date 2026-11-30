@@ -135,9 +135,11 @@ public final class MCEF {
     public MCEFBrowser createBrowser(String url, boolean transparent, int width, int height,
                                      MCEFBrowserSettings browserSettings) {
         initialize();
+        // 尺寸必须在构造时传进去 —— create 命令这一刻就发给宿主了，
+        // 事后再 resize 宿主可能不理会（画质档会强制覆盖）。
         final MCEFBrowser b = new MCEFBrowser(
-                com.mcefandroid.mcef.MCEF.getClient(), url, transparent, browserSettings);
-        b.resize(width, height);
+                com.mcefandroid.mcef.MCEF.getClient(), url, transparent,
+                width, height, browserSettings);
         browsers.add(b);
         return b;
     }

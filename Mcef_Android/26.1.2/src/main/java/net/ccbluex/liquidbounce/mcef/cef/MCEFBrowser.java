@@ -49,9 +49,25 @@ public class MCEFBrowser implements BrowserBackend {
 
     public MCEFBrowser(MCEFClient client, String url, boolean transparent,
                        MCEFBrowserSettings browserSettings) {
-        this.delegate = new com.mcefandroid.mcef.MCEFBrowser(client, url, transparent);
-        this.width = delegate.getBounds().width;
-        this.height = delegate.getBounds().height;
+        this(client, url, transparent, 1280, 720, browserSettings);
+    }
+
+    /**
+     * 带初始尺寸的构造器。
+     *
+     * <p><b>创建时就必须知道尺寸</b> —— 因为 create 命令在这一刻就发给宿主了。
+     * 之后再 {@code resize()} 只是补一次 setSize，宿主会先按默认尺寸建一遍
+     * 再改，白渲染一次；而且如果宿主不理会后续 setSize（画质档强制覆盖），
+     * 最终尺寸就永远是默认值。</p>
+     *
+     * <p>这就是之前「视口 1400x630、画布 1920x1080」的成因。</p>
+     */
+    public MCEFBrowser(MCEFClient client, String url, boolean transparent,
+                       int width, int height, MCEFBrowserSettings browserSettings) {
+        this.delegate = new com.mcefandroid.mcef.MCEFBrowser(
+                client, url, transparent, width, height, true);
+        this.width = width;
+        this.height = height;
     }
 
     // ── 本体访问 ──
