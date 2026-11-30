@@ -315,6 +315,10 @@ private fun SettingsPage() {
 
 /** 画质档的说明文字：给出像素量对比，让用户能判断值不值。 */
 private fun describeQuality(q: HostSettings.CanvasQuality): String {
+    // AUTO 档没有固定尺寸（宽高都是 0），按消费方请求来。
+    if (q.width <= 0 || q.height <= 0) {
+        return "画布跟随 mod 请求的尺寸，坐标与画面自然对齐"
+    }
     val mb = q.width.toLong() * q.height * 4 / 1048576.0
     return "${q.width}×${q.height} · 每帧约 ${"%.1f".format(mb)} MB"
 }

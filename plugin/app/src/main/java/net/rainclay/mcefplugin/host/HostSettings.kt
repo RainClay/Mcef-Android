@@ -194,6 +194,17 @@ object HostSettings {
         set(value) { put("canvas_quality", value.name) }
 
     enum class CanvasQuality(val width: Int, val height: Int, val label: String) {
+        /**
+         * 跟随消费方。
+         *
+         * <p>宽度用 0 表示「不覆盖」，由 handleCreate 读 MC 传来的尺寸。
+         * LiquidBounce 这类消费方会按自己的视口算尺寸并期望画布一致，
+         * 固定档位会让两边比例不同、鼠标坐标整体偏。</p>
+         *
+         * <p>WebDisplays 用固定档位更稳 —— 它的屏幕尺寸固定，
+         * 而画质档决定清晰度。</p>
+         */
+        AUTO(0, 0, "自动（由 mod 决定）"),
         SMOOTH(1280, 720, "流畅 720p"),
         BALANCED(1600, 900, "标准 900p"),
         HD(1920, 1080, "高清 1080p"),

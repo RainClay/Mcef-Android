@@ -1045,8 +1045,9 @@ class CefriumHostService : Service() {
         val mcWidth = json.optInt("width", 800).coerceAtLeast(1)
         val mcHeight = json.optInt("height", 600).coerceAtLeast(1)
         val quality = HostSettings.canvasQuality
-        val width = quality.width
-        val height = quality.height
+        // AUTO 档（width==0）表示「跟随消费方」，用 MC 传来的尺寸。
+        val width = if (quality.width > 0) quality.width else mcWidth
+        val height = if (quality.height > 0) quality.height else mcHeight
         val scale = json.optDouble("scale", 1.0).toFloat().coerceAtLeast(0.1f)
         // MC 侧（mcef_bridge）一直在 create 命令里带 transparent，之前没人消费。
         // 它最终落到 CefriumBrowser.setBackgroundColor：0 = 全透明，页面未绘制处 alpha 为 0。

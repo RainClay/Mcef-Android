@@ -103,6 +103,18 @@ public class MCEFBrowser extends CefBrowserOsr {
     /** 消费方是否显式调用过 setCanvasSize（WebDisplays 会）。 */
     private volatile boolean canvasExplicitlySet;
 
+    /**
+     * 画布尺寸是否由消费方决定（LiquidBounce 是这种）。
+     *
+     * <p>为 true 时，{@code tick()} <b>不会</b>用宿主返回的帧尺寸覆盖
+     * {@code viewWidth/viewHeight} —— 否则宿主画出 1920x1080，
+     * 我们就把消费方要求的 1400x630 改掉，坐标立刻错位。</p>
+     *
+     * <p>WebDisplays 是 false：它给屏幕逻辑分辨率，但画布由画质档决定，
+     * 需要跟随宿主的实际渲染尺寸。</p>
+     */
+    private volatile boolean canvasDrivenByConsumer;
+
     /** 生命周期事件只派发一次。 */
     private volatile boolean afterCreatedDispatched;
     private volatile boolean loadEndDispatched;
@@ -577,7 +589,7 @@ public class MCEFBrowser extends CefBrowserOsr {
             // 帧头的 w/h 是 host 实际渲染的尺寸，是唯一可信来源。
             // 每次尺寸变化同步一次（不相等才赋值，避免每帧写 volatile）。
             if (w != viewWidth || h != viewHeight) {
-                if (w > 0 && h > 0) {
+                if (w > 0 && h > 0 && !canvasDrivenByConsumer) {
                     LOGGER.info("canvas size synced from frame {}x{} -> {}x{}",
                             viewWidth, viewHeight, w, h);
                     viewWidth = w;
@@ -694,6 +706,8 @@ public class MCEFBrowser extends CefBrowserOsr {
         LOGGER.info("resize({}, {}) canvasExplicit={} curCanvas={}x{}",
                 width, height, canvasExplicitlySet, viewWidth, viewHeight);
         if (width > 0 && height > 0 && !canvasExplicitlySet) {
+            // 消费方没单独设画布 -> 它期望画布就是这个尺寸，别让宿主覆盖。
+            canvasDrivenByConsumer = true;
             setCanvasSize(width, height);
         }
     }
