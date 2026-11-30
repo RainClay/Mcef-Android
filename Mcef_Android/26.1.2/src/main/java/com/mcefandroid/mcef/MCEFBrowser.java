@@ -257,6 +257,26 @@ public class MCEFBrowser extends CefBrowserOsr {
     // ── 访问器 ─────────────────────────────────────────────────────────────
 
     /** native 句柄，供诊断用。 */
+    /** 是否已派发过 onAfterCreated。转发层用。 */
+    public boolean isAfterCreatedDispatched() {
+        return afterCreatedDispatched;
+    }
+
+    /** 标记 onAfterCreated 已派发。 */
+    public void markAfterCreatedDispatched() {
+        afterCreatedDispatched = true;
+    }
+
+    /** 是否已派发过 onLoadEnd。 */
+    public boolean isLoadEndDispatched() {
+        return loadEndDispatched;
+    }
+
+    /** 标记 onLoadEnd 已派发。 */
+    public void markLoadEndDispatched() {
+        loadEndDispatched = true;
+    }
+
     /** 本浏览器所属的 client。事件派发用。 */
     private MCEFClient getClientRef() {
         return client;
@@ -567,25 +587,12 @@ public class MCEFBrowser extends CefBrowserOsr {
             // 不补的话 LB 会卡在「Waiting for browser to be initialized」
             // 直到 30 秒超时，表现为界面永远出不来。
             try {
-                if (!afterCreatedDispatched) {
-                    afterCreatedDispatched = true;
-                    final MCEFClient c = getClientRef();
-                    if (c != null) {
-                        LOGGER.info("dispatching onAfterCreated for handle={}", handle);
-                        c.dispatchAfterCreated(dispatchTarget());
-                    }
-                }
-                if (afterCreatedDispatched && !loadEndDispatched) {
-                    final String u = getURL();
-                    if (u != null && !u.isEmpty()) {
-                        loadEndDispatched = true;
-                        final MCEFClient c = getClientRef();
-                        if (c != null) {
-                            LOGGER.info("dispatching onLoadEnd for handle={} url={}", handle, u);
-                            c.dispatchLoadEnd(dispatchTarget(), null, 200);
-                        }
-                    }
-                }
+                // 生命周期事件由转发层自己派发 —— 见 net.ccbluex...MCEFBrowser.tick()。
+                //
+                // 原因：LB 用 getBrowserByApi(instance) 反查浏览器，比的是
+                // 包装层的引用。从本体这里派发，传过去的永远是本体（包装层
+                // 不继承本体了），反查必然失败。
+                // 暴露两个标志给转发层查询。
             } catch (Throwable t) {
                 LOGGER.warn("dispatch lifecycle events failed", t);
             }

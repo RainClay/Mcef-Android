@@ -48,6 +48,7 @@ import java.util.function.Consumer;
 public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
 
     private final com.mcefandroid.mcef.MCEFBrowser delegate;
+    private final MCEFClient clientRef;
 
     private final List<Consumer<PaintInfo>> paintListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<AcceleratedPaintInfo>> acceleratedPaintListeners =
@@ -73,6 +74,7 @@ public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
         super(transparent);
         this.width = width;
         this.height = height;
+        this.clientRef = client;
         this.delegate = new com.mcefandroid.mcef.MCEFBrowser(
                 client, url, transparent, width, height, true);
         this.lbRenderer = new MCEFRenderer(delegate.getRenderer());
@@ -157,9 +159,36 @@ public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
         acceleratedPaintListeners.remove(listener);
     }
 
-    /** 每帧调用。尺寸变化时派发 paint。 */
+    /** 每帧调用。派发 paint 回调，并补 JCEF 的生命周期事件。 */
     public void tick() {
         delegate.tick();
+
+        // 派发 onAfterCreated / onLoadEnd。
+        //
+        // 必须由**本类**发起：LB 的 getBrowserByApi(instance) 拿 instance 去
+        // browsers 列表里反查，比的是包装层引用。从本体派发传过去的永远是
+        // 本体，反查必然失败 —— 那正是「Browser Instance not present in
+        // BrowserManager」的来源。
+        try {
+            if (!delegate.isAfterCreatedDispatched()) {
+                delegate.markAfterCreatedDispatched();
+                final MCEFClient c = clientRef;
+                if (c != null) {
+                    c.dispatchAfterCreated(this);
+                }
+            }
+            if (delegate.isAfterCreatedDispatched() && !delegate.isLoadEndDispatched()) {
+                final String u = delegate.getURL();
+                if (u != null && !u.isEmpty()) {
+                    delegate.markLoadEndDispatched();
+                    final MCEFClient c = clientRef;
+                    if (c != null) {
+                        c.dispatchLoadEnd(this, null, 200);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         final int w = width;
         final int h = height;
         if (w <= 0 || h <= 0) {
