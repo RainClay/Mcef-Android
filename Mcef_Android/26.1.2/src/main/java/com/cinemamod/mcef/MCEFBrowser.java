@@ -22,14 +22,17 @@ public class MCEFBrowser extends com.mcefandroid.mcef.MCEFBrowser {
 
     public MCEFBrowser(MCEFClient client, String url, boolean transparent) {
         super(client, url, transparent);
+        setOuterWrapper(this);
     }
 
     public MCEFBrowser(MCEFClient client, String url, boolean transparent, boolean autoDSF) {
         super(client, url, transparent, autoDSF);
+        setOuterWrapper(this);
     }
 
     public MCEFBrowser(MCEFClient client, String url, boolean transparent,
                        int width, int height, boolean autoDSF) {
         super(client, url, transparent, width, height, autoDSF);
+        setOuterWrapper(this);
     }
 }

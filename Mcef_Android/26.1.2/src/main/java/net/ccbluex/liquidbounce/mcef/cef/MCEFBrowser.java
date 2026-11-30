@@ -68,6 +68,9 @@ public class MCEFBrowser implements BrowserBackend {
                 client, url, transparent, width, height, true);
         this.width = width;
         this.height = height;
+        // 让本体知道自己的包装层是谁 —— 派发 JCEF 回调时要传这个，
+        // 因为 LB 反查浏览器用的是包装类的引用相等。
+        this.delegate.setOuterWrapper(this);
     }
 
     // ── 本体访问 ──
