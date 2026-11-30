@@ -91,8 +91,25 @@ void clear_outbound_queue();
 // 简单提取 JSON 字符串字段。只给我们自己的行协议使用，不做完整 JSON 解析。
 std::string extract_json_string(const std::string& line, const char* key) {
     const std::string pat = std::string("\"") + key + "\"";
-    size_t p = line.find(pat);
-    if (p == std::string::npos) return {};
+
+    // 必须找到「作为键」的那一次出现，不能停在「作为值」的出现上。
+    //
+    // 踩过的坑：host 发 {"event":"url","id":1,"url":"http://..."}。
+    // 朴素的 find("\"url\"") 会先命中 event 的值 "url"，然后从它后面
+    // 找 ':' 和 '"' —— 结果是解析出字面量 "url" 当成 URL，页面永远
+    // 加载不出来。表现为 LB 卡在「Waiting for browser to be initialized」。
+    //
+    // 判据：真正的键后面（跳过空白）必须紧跟 ':'。
+    size_t p = std::string::npos;
+    size_t search = 0;
+    while (true) {
+        const size_t cand = line.find(pat, search);
+        if (cand == std::string::npos) return {};
+        size_t after = cand + pat.size();
+        while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+        if (after < line.size() && line[after] == ':') { p = cand; break; }
+        search = cand + 1;
+    }
     p = line.find(':', p + pat.size());
     if (p == std::string::npos) return {};
     p = line.find('"', p + 1);
@@ -124,8 +141,17 @@ std::string extract_json_string(const std::string& line, const char* key) {
 
 long long extract_json_int(const std::string& line, const char* key, long long def = 0) {
     const std::string pat = std::string("\"") + key + "\"";
-    size_t p = line.find(pat);
-    if (p == std::string::npos) return def;
+    // 与 extract_json_string 同理：只认「作为键」的那次出现。
+    size_t p = std::string::npos;
+    size_t search = 0;
+    while (true) {
+        const size_t cand = line.find(pat, search);
+        if (cand == std::string::npos) return def;
+        size_t after = cand + pat.size();
+        while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+        if (after < line.size() && line[after] == ':') { p = cand; break; }
+        search = cand + 1;
+    }
     p = line.find(':', p + pat.size());
     if (p == std::string::npos) return def;
     ++p;
