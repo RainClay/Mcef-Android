@@ -113,14 +113,21 @@ public class MCEFBrowser extends CefBrowserOsr {
     /** 由转发层在构造后调用，把自己登记进来。 */
     public void setOuterWrapper(Object wrapper) {
         this.outerWrapper = wrapper;
+        LOGGER.info("setOuterWrapper handle={} wrapper={} identity={}",
+                handle, wrapper == null ? "null" : wrapper.getClass().getName(),
+                wrapper == null ? 0 : System.identityHashCode(wrapper));
     }
 
     /** 派发回调时用的对象：优先包装层，没有才退回本体。 */
     public org.cef.browser.CefBrowser dispatchTarget() {
         final Object w = outerWrapper;
         if (w instanceof org.cef.browser.CefBrowser) {
+            LOGGER.info("dispatchTarget handle={} -> wrapper identity={}",
+                    handle, System.identityHashCode(w));
             return (org.cef.browser.CefBrowser) w;
         }
+        LOGGER.warn("dispatchTarget handle={} -> 本体（没有 wrapper！）identity={}",
+                handle, System.identityHashCode(this));
         return this;
     }
 
