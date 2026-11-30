@@ -49,6 +49,7 @@ public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
 
     private final com.mcefandroid.mcef.MCEFBrowser delegate;
     private final MCEFClient clientRef;
+    private final long createdAtMs = System.currentTimeMillis();
 
     private final List<Consumer<PaintInfo>> paintListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<AcceleratedPaintInfo>> acceleratedPaintListeners =
@@ -103,6 +104,47 @@ public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
         lastPumpedAtMs = now;
         try {
             delegate.tick();
+        } catch (Throwable ignored) {
+        }
+        dispatchLifecycleOnce();
+    }
+
+    /**
+     * 派发 onAfterCreated / onLoadEnd，各一次。
+     *
+     * <p>放在这里而不是 {@code tick()}：LB 从不调 {@code tick()}，
+     * 它只在 {@code texture} 属性里读 {@code renderer.getTextureSetup()}，
+     * 那条链会走到 {@link #pumpIfNeeded()}。把派发放 tick 里等于永不执行。</p>
+     *
+     * <p>必须传 {@code this}：LB 的 {@code getBrowserByApi(instance)} 拿
+     * instance 去列表里反查，比的是包装层引用。</p>
+     */
+    private void dispatchLifecycleOnce() {
+        // 创建后 100ms 内不派发。
+        //
+        // LB 的 createBrowser 是
+        //   CefBrowser(...).apply(::addBrowser)
+        // 构造完成之后才把浏览器加进 browsers 列表。若在构造期就派发，
+        // getBrowserByApi 反查必然落空。等一小会儿让 addBrowser 先跑完。
+        if (System.currentTimeMillis() - createdAtMs < 100L) {
+            return;
+        }
+        try {
+            if (!delegate.isAfterCreatedDispatched()) {
+                delegate.markAfterCreatedDispatched();
+                if (clientRef != null) {
+                    clientRef.dispatchAfterCreated(this);
+                }
+            }
+            if (delegate.isAfterCreatedDispatched() && !delegate.isLoadEndDispatched()) {
+                final String u = delegate.getURL();
+                if (u != null && !u.isEmpty()) {
+                    delegate.markLoadEndDispatched();
+                    if (clientRef != null) {
+                        clientRef.dispatchLoadEnd(this, null, 200);
+                    }
+                }
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -162,33 +204,7 @@ public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
     /** 每帧调用。派发 paint 回调，并补 JCEF 的生命周期事件。 */
     public void tick() {
         delegate.tick();
-
-        // 派发 onAfterCreated / onLoadEnd。
-        //
-        // 必须由**本类**发起：LB 的 getBrowserByApi(instance) 拿 instance 去
-        // browsers 列表里反查，比的是包装层引用。从本体派发传过去的永远是
-        // 本体，反查必然失败 —— 那正是「Browser Instance not present in
-        // BrowserManager」的来源。
-        try {
-            if (!delegate.isAfterCreatedDispatched()) {
-                delegate.markAfterCreatedDispatched();
-                final MCEFClient c = clientRef;
-                if (c != null) {
-                    c.dispatchAfterCreated(this);
-                }
-            }
-            if (delegate.isAfterCreatedDispatched() && !delegate.isLoadEndDispatched()) {
-                final String u = delegate.getURL();
-                if (u != null && !u.isEmpty()) {
-                    delegate.markLoadEndDispatched();
-                    final MCEFClient c = clientRef;
-                    if (c != null) {
-                        c.dispatchLoadEnd(this, null, 200);
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
+        dispatchLifecycleOnce();
         final int w = width;
         final int h = height;
         if (w <= 0 || h <= 0) {
