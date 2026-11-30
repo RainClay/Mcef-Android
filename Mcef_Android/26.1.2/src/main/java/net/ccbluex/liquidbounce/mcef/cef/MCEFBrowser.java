@@ -302,6 +302,25 @@ public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
 
     // ── 输入 ──
 
+    // ── LB 直接调用的输入方法（签名见 LB 字节码）──
+    // 这几个重写时漏了，LB 用 invokevirtual 找本类的方法，继承来的不算。
+
+    public void sendMouseMove(int x, int y) {
+        delegate.sendMouseMove(x, y);
+    }
+
+    public void sendMousePress(int x, int y, int button) {
+        delegate.sendMousePress(x, y, button);
+    }
+
+    public void sendMouseRelease(int x, int y, int button) {
+        delegate.sendMouseRelease(x, y, button);
+    }
+
+    public void sendMouseWheel(int x, int y, double amount) {
+        delegate.sendMouseWheel(x, y, amount, 0);
+    }
+
     @Override
     public void sendMouseEvent(int x, int y, int buttons) {
         delegate.sendMouseMove(x, y);
