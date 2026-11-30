@@ -175,6 +175,8 @@ public class MCEFBrowser extends CefBrowserOsr {
         this.client = client;
         this.autoDSF = autoDSF;
         this.pendingUrl = url == null ? "" : url;
+        LOGGER.info("MCEFBrowser ctor url=[{}] transparent={} size={}x{}",
+                this.pendingUrl, transparent, width, height);
         this.viewWidth = Math.max(1, width);
         this.viewHeight = Math.max(1, height);
 
@@ -742,6 +744,7 @@ public class MCEFBrowser extends CefBrowserOsr {
     @Override
     public void loadURL(String url) {
         if (url == null || handle <= 0) return;
+        LOGGER.info("MCEFBrowser.loadURL([{}]) handle={}", url, handle);
         pendingUrl = url;
         final int rc = McefNative.loadUrl(handle, url);
         if (rc != McefNative.OK) {
