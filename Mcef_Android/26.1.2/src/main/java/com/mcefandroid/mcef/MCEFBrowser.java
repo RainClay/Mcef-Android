@@ -691,6 +691,8 @@ public class MCEFBrowser extends CefBrowserOsr {
         //   画布尺寸（= viewport * quality）。
         //
         // 所以：显式设过画布的一律尊重原设定，没设过的才跟随 resize。
+        LOGGER.info("resize({}, {}) canvasExplicit={} curCanvas={}x{}",
+                width, height, canvasExplicitlySet, viewWidth, viewHeight);
         if (width > 0 && height > 0 && !canvasExplicitlySet) {
             setCanvasSize(width, height);
         }

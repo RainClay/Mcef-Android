@@ -237,7 +237,10 @@ public class MCEFBrowser implements BrowserBackend {
     public void resize(int width, int height) {
         this.width = width;
         this.height = height;
-        delegate.setCanvasSize(width, height);
+        // 走本体的 resize，不要直接 setCanvasSize ——
+        // resize 里有「消费方是否显式设过画布」的判断，直接调 setCanvasSize
+        // 会把那个标志置位，导致后续 resize 全部失效。
+        delegate.resize(width, height);
     }
 
     /** LB 用这个拿视口尺寸做画面比对。签名带 CefBrowser 参数，与官方一致。 */
