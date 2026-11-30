@@ -7,43 +7,59 @@
 package net.ccbluex.liquidbounce.mcef.cef;
 
 import com.mcefandroid.mcef.MCEFClient;
-import com.mcefandroid.mcef.listeners.MCEFCursorChangeListener;
 import net.ccbluex.liquidbounce.mcef.cef.backend.BrowserBackend;
+import org.cef.browser.CefBrowser;
+import org.cef.browser.CefBrowserOsr;
 
+import java.awt.Rectangle;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
- * LB 的浏览器门面，包在本体 {@code com.mcefandroid.mcef.MCEFBrowser} 外面。
+ * LB 侧的浏览器。
  *
- * <p>为什么是<b>包装</b>而不是继承：LB 用的 API 与本体差别很大 ——
- * LB 用 {@code addOnPaintListener} 回调拿帧、用 {@code getViewRect} /
- * {@code zoomLevel} 这类属性，而本体是 {@code getTextureID} 驱动的拉取模型。
- * 继承无法把这些映射出来，包装加转换才自然。</p>
+ * <h3>为什么继承 CefBrowserOsr 而不是我们的本体</h3>
  *
- * <p>帧数据流：本体的渲染器持有 CEF 上传的 GL 纹理；这里在 {@link #tick()}
- * 时把「有新帧」转成 {@code onPaint} 回调（带 BGRA 像素），
- * 这样 LB 的 {@code addOnPaintListener} 能照常工作。</p>
+ * <p>官方 MCEF 这个类就是 {@code extends org.cef.browser.CefBrowserOsr}。
+ * LB 有三处依赖它是 {@link CefBrowser} 的子类型：</p>
  *
- * <p>Android 上 LB 实际走的是 WebView 后端（见 {@code MCEFPlatform}），
- * 所以本类主要用于让代码编译通过、以及在 WebView 不可用时作为回退。</p>
+ * <ol>
+ *   <li>{@code onAfterCreated(cefBrowser: CefBrowser)} / {@code onLoadEnd(...)}
+ *       的形参类型；</li>
+ *   <li>{@code getBrowserByApi(apiInstance: CefBrowser)} 的反查；</li>
+ *   <li>{@code markInitialized} 靠反查结果置位 {@code isInitialized}。</li>
+ * </ol>
+ *
+ * <p>写成「独立类 + delegate 转发」时 {@code instanceof CefBrowser} 为 false，
+ * 反查永远返回 null，{@code isInitialized} 不置位 —— 表现为
+ * 「Waiting for browser to be initialized」30 秒超时、之后点不了东西。</p>
+ *
+ * <p>也不能直接继承本体 {@code com.mcefandroid.mcef.MCEFBrowser}：
+ * 那个类的 {@code getRenderer()} 返回本体渲染器类型，Java 不允许只按
+ * 返回类型重写，而我们又必须返回 LB 自己的渲染器类型。</p>
+ *
+ * <h3>职责划分</h3>
+ *
+ * <p>画面/输入/导航全部转给 {@link #delegate}（本体）；
+ * 本类只额外提供 LB 需要的 GPU 纹理上传与 paint 回调。</p>
  */
-public class MCEFBrowser implements BrowserBackend {
+public class MCEFBrowser extends CefBrowserOsr implements BrowserBackend {
 
     private final com.mcefandroid.mcef.MCEFBrowser delegate;
+
     private final List<Consumer<PaintInfo>> paintListeners = new CopyOnWriteArrayList<>();
     private final List<Consumer<AcceleratedPaintInfo>> acceleratedPaintListeners =
             new CopyOnWriteArrayList<>();
 
-    private volatile double zoomLevel = 0.0;
-    private volatile int width;
-    private volatile int height;
+    private final MCEFRenderer lbRenderer;
+    private volatile double zoomLevel;
     private volatile boolean valid = true;
-    private volatile MCEFRenderer lbRenderer;
     private volatile long lastPumpNanos;
-
-    /** 上一次派发出去的画面尺寸，用来判断是否需要重新分配缓冲。 */
+    private volatile long lastPumpedAtMs;
+    private int width;
+    private int height;
     private int lastPaintedWidth = -1;
     private int lastPaintedHeight = -1;
 
@@ -52,53 +68,73 @@ public class MCEFBrowser implements BrowserBackend {
         this(client, url, transparent, 1280, 720, browserSettings);
     }
 
-    /**
-     * 带初始尺寸的构造器。
-     *
-     * <p><b>创建时就必须知道尺寸</b> —— 因为 create 命令在这一刻就发给宿主了。
-     * 之后再 {@code resize()} 只是补一次 setSize，宿主会先按默认尺寸建一遍
-     * 再改，白渲染一次；而且如果宿主不理会后续 setSize（画质档强制覆盖），
-     * 最终尺寸就永远是默认值。</p>
-     *
-     * <p>这就是之前「视口 1400x630、画布 1920x1080」的成因。</p>
-     */
     public MCEFBrowser(MCEFClient client, String url, boolean transparent,
                        int width, int height, MCEFBrowserSettings browserSettings) {
-        this.delegate = new com.mcefandroid.mcef.MCEFBrowser(
-                client, url, transparent, width, height, true);
+        super(transparent);
         this.width = width;
         this.height = height;
-        // 让本体知道自己的包装层是谁 —— 派发 JCEF 回调时要传这个，
-        // 因为 LB 反查浏览器用的是包装类的引用相等。
-        this.delegate.setOuterWrapper(this);
+        this.delegate = new com.mcefandroid.mcef.MCEFBrowser(
+                client, url, transparent, width, height, true);
+        this.lbRenderer = new MCEFRenderer(delegate.getRenderer());
+        this.lbRenderer.setBrowserOwner(this);
+        this.identifier = System.identityHashCode(this);
     }
 
     // ── 本体访问 ──
 
-    /** 底层的本体实例。需要本体独有能力时用它。 */
     public com.mcefandroid.mcef.MCEFBrowser getDelegate() {
         return delegate;
     }
 
-    /** LB 侧的渲染器包装。每次调用返回同一个实例（LB 会持有它）。 */
+    /**
+     * 主动拉一次帧。
+     *
+     * <p>LB 从不调 {@code tick()}，它只在 {@code texture} 属性里读渲染器。
+     * 而本体的帧是应答式拉取的，所以必须补这个驱动点。</p>
+     */
+    public void pumpIfNeeded() {
+        // 节流到 8ms：一帧里 LB 可能多次读 texture 属性。
+        final long now = System.currentTimeMillis();
+        if (now - lastPumpedAtMs < 8L) {
+            return;
+        }
+        lastPumpedAtMs = now;
+        try {
+            delegate.tick();
+        } catch (Throwable ignored) {
+        }
+    }
+
     public MCEFRenderer getRenderer() {
         pumpIfNeeded();
-        if (lbRenderer == null) {
-            lbRenderer = new MCEFRenderer(
-                    (com.mcefandroid.mcef.MCEFRenderer) delegate.getRenderer());
-            lbRenderer.setBrowserOwner(this);
-        }
         return lbRenderer;
     }
 
-    // ── 帧回调 ──
+    // ── CefBrowserOsr 的抽象方法 ──
 
-    /**
-     * 注册画面回调。LB 用它比对画面尺寸与视口。
-     *
-     * <p>回调在 {@link #tick()} 里触发，不在 CEF 的渲染线程 ——
-     * UI 侧改东西不会撞进 native。</p>
-     */
+    @Override
+    public void onPaint(CefBrowser browser, boolean popup, Rectangle[] dirtyRects,
+                        ByteBuffer buffer, int width, int height) {
+        final PaintInfo info = new PaintInfo(width, height,
+                buffer == null ? null : buffer.duplicate());
+        for (Consumer<PaintInfo> l : paintListeners) {
+            try {
+                l.accept(info);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onPopupShow(CefBrowser browser, boolean show) {
+    }
+
+    @Override
+    public void onPopupSize(CefBrowser browser, Rectangle size) {
+    }
+
+    // ── paint 监听 ──
+
     @Override
     public void addOnPaintListener(Consumer<PaintInfo> listener) {
         if (listener != null) {
@@ -111,7 +147,6 @@ public class MCEFBrowser implements BrowserBackend {
         paintListeners.remove(listener);
     }
 
-    /** 注册加速绘制回调。Android 无共享纹理，它永远收不到事件。 */
     public void addOnAcceleratedPaintListener(Consumer<AcceleratedPaintInfo> listener) {
         if (listener != null) {
             acceleratedPaintListeners.add(listener);
@@ -122,50 +157,11 @@ public class MCEFBrowser implements BrowserBackend {
         acceleratedPaintListeners.remove(listener);
     }
 
-    /**
-     * 主动拉一次帧。
-     *
-     * <p><b>为什么要这个</b>：LB 的 {@code CefBrowser} 从不调用
-     * {@code browserApi.tick()} —— 它只在 {@code texture} 属性里读
-     * {@code renderer.getTextureSetup()}。而我们的帧要靠 tick() 去
-     * 宿主进程拉（IPC 是应答式的，不是我推你收）。
-     *
-     * <p>不补这一步，表现就是：宿主进程一直在推帧（mcef-bridge.log 里
-     * 能看到 frame hdr #N），但 MC 侧永远拿不到，画面全黑。</p>
-     *
-     * <p>节流到最多每 16ms 一次 —— LB 在一帧里可能多次读 texture 属性。</p>
-     */
-    /** 供 MCEFRenderer 调用的公开入口。 */
-    public void pumpIfNeededPublic() {
-        pumpIfNeeded();
-    }
-
-    private void pumpIfNeeded() {
-        final long now = System.nanoTime();
-        if (now - lastPumpNanos < 16_000_000L) {
-            return;
-        }
-        lastPumpNanos = now;
-        try {
-            delegate.tick();
-        } catch (Throwable ignored) {
-            // 拉帧失败不该中断渲染，下一帧会重试。
-        }
-    }
-
-    /**
-     * 每帧调用。把本体的「是否需要重绘」转成 LB 的 paint 回调。
-     *
-     * <p>这里不复制像素 —— LB 只读 {@code width/height} 做尺寸比对；
-     * 真要取像素走 {@code getRenderer().getTextureID()} 那条路。
-     * 传 null 的 pixels 是明确的「只用尺寸」语义。</p>
-     */
+    /** 每帧调用。尺寸变化时派发 paint。 */
     public void tick() {
         delegate.tick();
-        pumpIfNeeded();
-
-        final int w = delegate.getBounds().width;
-        final int h = delegate.getBounds().height;
+        final int w = width;
+        final int h = height;
         if (w <= 0 || h <= 0) {
             return;
         }
@@ -174,13 +170,11 @@ public class MCEFBrowser implements BrowserBackend {
         }
         lastPaintedWidth = w;
         lastPaintedHeight = h;
-
         final PaintInfo info = new PaintInfo(w, h, null);
         for (Consumer<PaintInfo> l : paintListeners) {
             try {
                 l.accept(info);
             } catch (Throwable ignored) {
-                // 单个监听器抛异常不该影响其它监听器，也不该中断渲染循环。
             }
         }
     }
@@ -198,19 +192,18 @@ public class MCEFBrowser implements BrowserBackend {
 
     @Override
     public void reload() {
-        delegate.loadURL(delegate.getURL());
+        final String u = delegate.getURL();
+        if (u != null && !u.isEmpty()) {
+            delegate.loadURL(u);
+        }
     }
 
     public void reloadIgnoreCache() {
-        // 本体的 IPC 协议没有「忽略缓存重载」命令，退化为普通重载。
-        // 对 LB 的用途（热更新界面）足够。
         reload();
     }
 
     @Override
     public void goBack() {
-        // 本体目前不实现前进/后退（IPC 协议无对应命令）。
-        // 保留方法让 LB 的按钮不崩，行为是无操作。
     }
 
     @Override
@@ -226,20 +219,9 @@ public class MCEFBrowser implements BrowserBackend {
         delegate.executeJavaScript(script, delegate.getURL(), 0);
     }
 
-    /**
-     * 清空画面。
-     *
-     * <p>LB 在切换页面或隐藏浏览器时调它，期望把纹理内容清掉。
-     * 本体没有对应的 IPC 命令，这里只把尺寸标记重置 ——
-     * 下一次 {@link #tick()} 会重新派发一次 paint 回调，
-     * 让 LB 那侧重新取帧。</p>
-     *
-     * <p>不置 valid=false：clear 是「清空」不是「关闭」，
-     * 之后还能继续加载页面。</p>
-     */
-    public void clear() {
-        lastPaintedWidth = -1;
-        lastPaintedHeight = -1;
+    @Override
+    public void executeJavaScript(String code, String url, int line) {
+        delegate.executeJavaScript(code, url, line);
     }
 
     @Override
@@ -256,15 +238,11 @@ public class MCEFBrowser implements BrowserBackend {
     public void resize(int width, int height) {
         this.width = width;
         this.height = height;
-        // 走本体的 resize，不要直接 setCanvasSize ——
-        // resize 里有「消费方是否显式设过画布」的判断，直接调 setCanvasSize
-        // 会把那个标志置位，导致后续 resize 全部失效。
         delegate.resize(width, height);
     }
 
-    /** LB 用这个拿视口尺寸做画面比对。签名带 CefBrowser 参数，与官方一致。 */
-    public java.awt.Rectangle getViewRect(org.cef.browser.CefBrowser browser) {
-        return new java.awt.Rectangle(0, 0, width, height);
+    public Rectangle getViewRect(CefBrowser browser) {
+        return new Rectangle(0, 0, width, height);
     }
 
     @Override
@@ -298,22 +276,6 @@ public class MCEFBrowser implements BrowserBackend {
         }
     }
 
-    public void sendMouseMove(int x, int y) {
-        delegate.sendMouseMove(x, y);
-    }
-
-    public void sendMousePress(int x, int y, int button) {
-        delegate.sendMousePress(x, y, button);
-    }
-
-    public void sendMouseRelease(int x, int y, int button) {
-        delegate.sendMouseRelease(x, y, button);
-    }
-
-    public void sendMouseWheel(int x, int y, double amount) {
-        delegate.sendMouseWheel(x, y, amount, 0);
-    }
-
     @Override
     public void sendKeyPress(int keyCode, long scanCode, int modifiers) {
         delegate.sendKeyPress(keyCode, scanCode, modifiers);
@@ -345,11 +307,6 @@ public class MCEFBrowser implements BrowserBackend {
         return delegate.getURL();
     }
 
-    /** 实例标识。LB 用它区分多个浏览器。 */
-    public int getIdentifier() {
-        return System.identityHashCode(this);
-    }
-
     @Override
     public boolean isValid() {
         return valid;
@@ -357,8 +314,10 @@ public class MCEFBrowser implements BrowserBackend {
 
     @Override
     public boolean isPaintReady() {
-        return getRenderer().isTextureReady();
+        return lbRenderer.isTextureReady();
     }
+
+    // ── 其它 ──
 
     public double getZoomLevel() {
         return zoomLevel;
@@ -369,16 +328,110 @@ public class MCEFBrowser implements BrowserBackend {
         delegate.setDeviceScaleFactor(Math.pow(1.2, zoomLevel));
     }
 
-    public MCEFCursorChangeListener getCursorChangeListener() {
-        return delegate.getCursorChangeListener();
+    public void clear() {
+        lastPaintedWidth = -1;
+        lastPaintedHeight = -1;
     }
 
-    public void setCursorChangeListener(MCEFCursorChangeListener listener) {
-        delegate.setCursorChangeListener(listener);
+    // ── 其余 CefBrowser 接口方法（转给本体）──
+
+    @Override
+    public org.cef.browser.CefFrame getMainFrame() {
+        return delegate.getMainFrame();
     }
 
-    public boolean isTextureReady() {
-        return getRenderer().isTextureReady();
+    @Override
+    public boolean isPageLoading() {
+        return delegate.isPageLoading();
+    }
+
+    @Override
+    public void close(boolean force) {
+        close();
+    }
+
+    @Override
+    public boolean isClosing() {
+        return !valid;
+    }
+
+    @Override
+    public String getTitle() {
+        return delegate.getTitle();
+    }
+
+    @Override
+    public Rectangle getBounds() {
+        return new Rectangle(0, 0, width, height);
+    }
+
+    @Override
+    public void sendQuery(String query, int queryId) {
+        delegate.sendQuery(query, queryId);
+    }
+
+    @Override
+    public void sendQuery(String query, int queryId, String request, boolean persistent) {
+        delegate.sendQuery(query, queryId, request, persistent);
+    }
+
+    @Override
+    public java.util.HashMap<String, Object> getQueryHandlers() {
+        return queryHandlers;
+    }
+
+    @Override
+    public void sendMouseMove(int x, int y, int modifiers, boolean leave) {
+        delegate.sendMouseMove(x, y, modifiers, leave);
+    }
+
+    @Override
+    public void sendMousePress(int x, int y, int button, int clickCount,
+                               int modifiers, boolean release) {
+        delegate.sendMousePress(x, y, button, clickCount, modifiers, release);
+    }
+
+    @Override
+    public void sendMouseRelease(int x, int y, int button, int clickCount, int modifiers) {
+        delegate.sendMouseRelease(x, y, button, clickCount, modifiers);
+    }
+
+    @Override
+    public void sendMouseWheel(int x, int y, int deltaX, int deltaY, int modifiers) {
+        delegate.sendMouseWheel(x, y, deltaX, deltaY, modifiers);
+    }
+
+    @Override
+    public void sendKeyPress(int keyCode, int modifiers, long scanCode, char character) {
+        delegate.sendKeyPress(keyCode, modifiers, scanCode, character);
+    }
+
+    @Override
+    public void sendKeyRelease(int keyCode, int modifiers, long scanCode, char character) {
+        delegate.sendKeyRelease(keyCode, modifiers, scanCode, character);
+    }
+
+    @Override
+    public void sendKeyTyped(char character, int modifiers, long scanCode) {
+        delegate.sendKeyTyped(character, modifiers, scanCode);
+    }
+
+    @Override
+    public void createImmediately() {
+        delegate.createImmediately();
+    }
+
+    @Override
+    public void setCloseAllowed() {
+        closeAllowed = true;
+    }
+
+    @Override
+    public void setCursorChangeListener(Object listener) {
+        if (listener instanceof com.mcefandroid.mcef.listeners.MCEFCursorChangeListener) {
+            delegate.setCursorChangeListener(
+                    (com.mcefandroid.mcef.listeners.MCEFCursorChangeListener) listener);
+        }
     }
 
     /** 加速绘制帧信息。Android 上不会产生，保留类型定义。 */

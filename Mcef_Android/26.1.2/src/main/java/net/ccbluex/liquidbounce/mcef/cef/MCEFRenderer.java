@@ -124,7 +124,7 @@ public class MCEFRenderer {
     public TextureSetup getTextureSetup() {
         // 主动拉一次帧。LB 从不调 tick()，这里是我们唯一的驱动点。
         if (owner != null) {
-            owner.pumpIfNeededPublic();
+            owner.pumpIfNeeded();
         }
         if (textureSetup == null) {
             if (frameCounter <= 5) {
