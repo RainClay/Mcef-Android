@@ -126,8 +126,10 @@ public class MCEFBrowser extends CefBrowserOsr {
                     handle, System.identityHashCode(w));
             return (org.cef.browser.CefBrowser) w;
         }
-        LOGGER.warn("dispatchTarget handle={} -> 本体（没有 wrapper！）identity={}",
-                handle, System.identityHashCode(this));
+        LOGGER.warn("dispatchTarget handle={} -> 本体 identity={} wrapper={} isCefBrowser={}",
+                handle, System.identityHashCode(this),
+                w == null ? "null" : w.getClass().getName(),
+                w instanceof org.cef.browser.CefBrowser);
         return this;
     }
 
