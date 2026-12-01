@@ -32,8 +32,8 @@ android {
         applicationId = "net.rainclay.mcefplugin"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.18.0"
+        versionCode = 2
+        versionName = "0.19.0"
 
         ndk {
             // 只打 arm64：libcef.so 一个架构就 209MB
