@@ -31,6 +31,10 @@ public final class MCEF {
         // client 同理：WD 的 WDBrowser.createBrowser 调 getClient()，
         // 返回类型是本包子类，本体返回父类会让方法体在链接期失败。
         com.mcefandroid.mcef.MCEF.setClientFactory(c -> new MCEFClient(c));
+
+        // 渲染器也要造本包的子类，否则 getRenderer() 的描述符对不上
+        // （WD 要 com/cinemamod/mcef/MCEFRenderer，父类给的是 com/mcefandroid 的）。
+        com.mcefandroid.mcef.MCEFBrowser.setRendererFactory(MCEFRenderer::new);
     }
 
     private MCEF() {
