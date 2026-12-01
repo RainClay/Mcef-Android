@@ -106,6 +106,35 @@ public class MCEFBrowser extends CefBrowserOsr {
     /** 纹理上传器；WebDisplays 靠 getRenderer().getTextureID() 直接绘制。 */
     private final MCEFRenderer renderer;
 
+    /**
+     * 渲染器工厂。
+     *
+     * <p>转发包（{@code com.cinemamod.mcef}）要用自己的渲染器子类，
+     * 好让 {@code getRenderer()} 能返回本包类型。父类方法返回的是
+     * {@link MCEFRenderer}，子类没法只靠继承换成别的返回类型 ——
+     * 必须在这里就把实例造对。</p>
+     *
+     * <p>默认实现造本类渲染器，行为不变。</p>
+     */
+    public interface RendererFactory {
+        MCEFRenderer create(boolean transparent);
+    }
+
+    /** 供子类在构造器最前面覆盖；null 时用默认实现。 */
+    private static RendererFactory pendingRendererFactory;
+
+    /**
+     * 由转发层在创建浏览器<b>之前</b>设置。
+     *
+     * <p>用 ThreadLocal 而非静态字段：MC 的渲染线程是单线程的，
+     * 但构造可能发生在别的线程（比如资产加载），两者不该互相干扰。</p>
+     */
+    private static final ThreadLocal<RendererFactory> RENDERER_FACTORY = new ThreadLocal<>();
+
+    public static void setRendererFactory(RendererFactory factory) {
+        RENDERER_FACTORY.set(factory);
+    }
+
     private volatile String pendingUrl;
     private volatile int viewWidth;
     private volatile int viewHeight;
@@ -172,7 +201,8 @@ public class MCEFBrowser extends CefBrowserOsr {
             }
         }
 
-        this.renderer = new MCEFRenderer(transparent);
+        final RendererFactory rf = RENDERER_FACTORY.get();
+        this.renderer = rf != null ? rf.create(transparent) : new MCEFRenderer(transparent);
         // 纹理被取用时同步最新帧（见 MCEFRenderer.getTextureID 的说明）
         this.renderer.setBeforeUse(this::tick);
 

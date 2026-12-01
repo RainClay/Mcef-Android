@@ -37,6 +37,10 @@ public final class MCEF {
         // 方法体在链接期才会失败 —— 报 NoSuchMethodError 而不是 ClassCastException，
         // 很容易误判成方法签名不对。
         com.mcefandroid.mcef.MCEF.setClientFactory(c -> new MCEFClient(c));
+
+        // 渲染器也要造本包的子类，否则 getRenderer() 的描述符对不上
+        // （WD 要 com/cinemamod/mcef/MCEFRenderer，父类给的是 com/mcefandroid 的）。
+        com.mcefandroid.mcef.MCEFBrowser.setRendererFactory(MCEFRenderer::new);
     }
 
     private MCEF() {
