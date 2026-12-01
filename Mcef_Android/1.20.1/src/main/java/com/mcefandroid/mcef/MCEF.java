@@ -161,7 +161,7 @@ public final class MCEF {
                 if (client == null) {
                     // MCEFClient 是上游 MCEF 的包装类型，WebDisplays 的
                     // WDClientBrowser 构造签名要求的就是它（不是 org.cef.CefClient）。
-                    client = new MCEFClient(new CefClient());
+                    client = clientFactory.create(new CefClient());
                 }
                 c = client;
             }
@@ -189,11 +189,37 @@ public final class MCEF {
      *
      * <p>转发包通过 {@link #setBrowserFactory} 注册自己的工厂。</p>
      */
-    private static volatile BrowserFactory browserFactory = MCEFBrowser::new;
+    private static volatile BrowserFactory browserFactory = (u, t) -> new MCEFBrowser(getClient(), u, t);
+
+    /**
+     * MCEFClient 的工厂。
+     *
+     * <p>转发包（{@code com.cinemamod.mcef} / {@code net.ccbluex...mcef}）要用
+     * 注册自己的子类，否则它们的 {@code getClient()} 无法把本类返回的实例
+     * 当作子类型返回 —— JVM 按描述符匹配，返回类型是签名的一部分，
+     * 编译能过（有自动窄化转换），运行期是 {@code NoSuchMethodError}。</p>
+     *
+     * <p>{@code MCEFClient} 不是 final，也不是 record，构造器接受一个
+     * {@link CefClient}，所以子类可以直接 {@code super(client)}。</p>
+     */
+    private static volatile ClientFactory clientFactory = MCEFClient::new;
 
     /** 浏览器工厂：由转发包替换成自己的类型。 */
+    /** 见 {@link #clientFactory}。 */
+    public interface ClientFactory {
+        MCEFClient create(CefClient client);
+    }
+
     public interface BrowserFactory {
-        MCEFBrowser create(MCEFClient client, String url, boolean transparent);
+        /**
+         * 创建浏览器。
+         *
+         * <p>参数里<b>不带 client</b>：转发包的子类构造器要的是它自己包里的
+         * {@code MCEFClient}，而这里只能给出本体的类型。子类自己调
+         * {@code <它的包>.MCEF.getClient()} 取即可 —— 那条路径已经通过
+         * {@link #clientFactory} 保证了实例类型正确。</p>
+         */
+        MCEFBrowser create(String url, boolean transparent);
     }
 
     /**
@@ -202,6 +228,10 @@ public final class MCEF {
      * <p>只允许设置一次（后设置的会覆盖），因为转发包之间不该互相干扰 ——
      * 谁先加载谁生效，两者的行为都等价（都是本体的子类）。</p>
      */
+    public static void setClientFactory(ClientFactory factory) {
+        if (factory != null) clientFactory = factory;
+    }
+
     public static void setBrowserFactory(BrowserFactory factory) {
         if (factory != null) browserFactory = factory;
     }
@@ -209,7 +239,7 @@ public final class MCEF {
     private static MCEFBrowser createBrowserInstance(
             MCEFClient client, String url, boolean transparent) {
         final BrowserFactory f = browserFactory;
-        return f != null ? f.create(client, url, transparent)
+        return f != null ? f.create(url, transparent)
                          : new MCEFBrowser(client, url, transparent);
     }
 

@@ -6,7 +6,6 @@
 
 package com.cinemamod.mcef;
 
-import com.mcefandroid.mcef.MCEFClient;
 
 /**
  * {@code com.mcefandroid.mcef.MCEFBrowser} 的包名适配。

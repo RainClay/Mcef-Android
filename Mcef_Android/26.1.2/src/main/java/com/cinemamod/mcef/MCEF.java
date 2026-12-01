@@ -8,7 +8,6 @@ package com.cinemamod.mcef;
 
 import com.cinemamod.mcef.listeners.MCEFInitListener;
 import com.mcefandroid.mcef.MCEFApp;
-import com.mcefandroid.mcef.MCEFClient;
 import org.cef.CefSettings;
 
 /**
@@ -28,7 +27,10 @@ public final class MCEF {
         // （ScreenBlockEntity 里 `scr.browser instanceof MCEFBrowser`），
         // 如果本体返回的是 com.mcefandroid.mcef.MCEFBrowser，
         // 那个判断会失败，WD 就认为屏幕上没有浏览器 —— 表现为点了没反应。
-        com.mcefandroid.mcef.MCEF.setBrowserFactory(MCEFBrowser::new);
+        com.mcefandroid.mcef.MCEF.setBrowserFactory((u, t) -> new MCEFBrowser(getClient(), u, t));
+        // client 同理：WD 的 WDBrowser.createBrowser 调 getClient()，
+        // 返回类型是本包子类，本体返回父类会让方法体在链接期失败。
+        com.mcefandroid.mcef.MCEF.setClientFactory(c -> new MCEFClient(c));
     }
 
     private MCEF() {
@@ -57,7 +59,8 @@ public final class MCEF {
     }
 
     public static MCEFClient getClient() {
-        return com.mcefandroid.mcef.MCEF.getClient();
+        // 工厂已注册（见静态块），本体一定返回本包实例；强转是给编译器看的。
+        return (MCEFClient) com.mcefandroid.mcef.MCEF.getClient();
     }
 
     public static MCEFBrowser createBrowser(String url, boolean transparent) {
@@ -69,8 +72,7 @@ public final class MCEF {
     public static MCEFBrowser createBrowser(String url, boolean transparent, int width, int height) {
         // 带尺寸的重载不走工厂（本体的注释里写明了），这里自己构造。
         com.mcefandroid.mcef.MCEF.ensureInitialized();
-        return new MCEFBrowser(
-                com.mcefandroid.mcef.MCEF.getClient(), url, transparent, width, height, true);
+        return new MCEFBrowser(getClient(), url, transparent, width, height, true);
     }
 
     public static CefSettings getSettings() {
