@@ -34,32 +34,6 @@ public class MCEFBrowser extends com.mcefandroid.mcef.MCEFBrowser {
         super(client, url, transparent, width, height, autoDSF);
     }
 
-    // ── 需要显式声明的方法 ──
-    //
-    // 大部分方法靠继承就够了，但这两类不行：
-    //
-    // 1) 参数/返回类型是**本包**的类（MCEFCursorChangeListener、
-    //    MCEFRenderer）。父类方法签名用的是 com.mcefandroid 那套，
-    //    描述符对不上，消费方按自己的包名调用就是 NoSuchMethodError。
-    //
-    // 2) 返回本包类型的（getRenderer）。同上。
-
-    /**
-     * 光标变化监听。
-     *
-     * <p>WebDisplays 的 {@code ScreenData.createBrowser} 调的是
-     * {@code setCursorChangeListener(com.cinemamod.mcef.listeners.MCEFCursorChangeListener)}。
-     * 父类那个接收 {@code com.mcefandroid.mcef.listeners.MCEFCursorChangeListener}，
-     * 描述符不同，必须在这里接一次。</p>
-     *
-     * <p>本包的接口本身继承本体接口（见 {@code listeners/MCEFCursorChangeListener}），
-     * 所以直接传下去就行，不需要适配器。</p>
-     */
-    public void setCursorChangeListener(MCEFCursorChangeListener listener) {
-        super.setCursorChangeListener(
-                (com.mcefandroid.mcef.listeners.MCEFCursorChangeListener) listener);
-    }
-
     /**
      * 返回本包的渲染器类型。
      *
@@ -73,7 +47,18 @@ public class MCEFBrowser extends com.mcefandroid.mcef.MCEFBrowser {
      */
     @Override
     public MCEFRenderer getRenderer() {
-        return (MCEFRenderer) super.getRenderer();
+        final com.mcefandroid.mcef.MCEFRenderer r = super.getRenderer();
+        if (r instanceof MCEFRenderer) {
+            return (MCEFRenderer) r;
+        }
+        // 理论不可达：本类构造器会先确保工厂注册（见构造器里的
+        // ensureRendererFactory()）。留这条分支只为把错误说清楚，
+        // 而不是抛一个看不出所以然的 ClassCastException。
+        throw new IllegalStateException(
+                "MCEF 渲染器类型不对：期望 " + MCEFRenderer.class.getName()
+                        + "，实际 " + r.getClass().getName()
+                        + "。这是 RendererFactory 未生效的迹象 —— "
+                        + "请把这条信息连同日志一起反馈。");
     }
 
     /** 取回本包类型。父类返回的是本体类型，本包接口是它的子类型，强转安全。 */

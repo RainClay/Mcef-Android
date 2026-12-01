@@ -109,12 +109,10 @@ public class MCEFBrowser extends CefBrowserOsr {
     /**
      * 渲染器工厂。
      *
-     * <p>转发包（{@code com.cinemamod.mcef}）要用自己的渲染器子类，
-     * 好让 {@code getRenderer()} 能返回本包类型。父类方法返回的是
+     * <p>转发包（{@code com.cinemamod.mcef}）要用自己的渲染器子类，好让
+     * {@code getRenderer()} 能返回本包类型。父类方法返回的是
      * {@link MCEFRenderer}，子类没法只靠继承换成别的返回类型 ——
-     * 必须在这里就把实例造对。</p>
-     *
-     * <p>默认实现造本类渲染器，行为不变。</p>
+     * 必须在构造浏览器时就把实例造对。</p>
      */
     public interface RendererFactory {
         MCEFRenderer create(boolean transparent);
@@ -124,15 +122,31 @@ public class MCEFBrowser extends CefBrowserOsr {
     private static RendererFactory pendingRendererFactory;
 
     /**
-     * 由转发层在创建浏览器<b>之前</b>设置。
+     * 由转发层在类初始化时设置一次。
      *
-     * <p>用 ThreadLocal 而非静态字段：MC 的渲染线程是单线程的，
-     * 但构造可能发生在别的线程（比如资产加载），两者不该互相干扰。</p>
+     * <p><b>不能用 ThreadLocal</b>：转发包的静态块通常在
+     * {@code modloading-worker} 线程里执行，而浏览器是在 {@code Render thread}
+     * 上创建的。ThreadLocal 在别的线程读不到，于是工厂静默失效 ——
+     * 表现为 {@code ClassCastException}（拿到了父类渲染器却当成子类用）。</p>
+     *
+     * <p>整个进程只应该有一个转发包在起作用（modId 唯一），所以简单的
+     * volatile 静态字段就够。</p>
      */
-    private static final ThreadLocal<RendererFactory> RENDERER_FACTORY = new ThreadLocal<>();
+    private static volatile RendererFactory rendererFactory;
 
+    /**
+     * 注册渲染器工厂。
+     *
+     * <p>转发包在静态块里调一次即可。之后新建的浏览器都用它造渲染器。</p>
+     *
+     * <p><b>注册晚于浏览器创建时</b>：那些已存在的浏览器渲染器是父类实例，
+     * 转发层的 {@code getRenderer()} 会在那里做兜底（见该类实现），
+     * 不会抛 {@code ClassCastException}。</p>
+     */
     public static void setRendererFactory(RendererFactory factory) {
-        RENDERER_FACTORY.set(factory);
+        if (factory != null) {
+            rendererFactory = factory;
+        }
     }
 
     private volatile String pendingUrl;
@@ -201,7 +215,7 @@ public class MCEFBrowser extends CefBrowserOsr {
             }
         }
 
-        final RendererFactory rf = RENDERER_FACTORY.get();
+        final RendererFactory rf = rendererFactory;
         this.renderer = rf != null ? rf.create(transparent) : new MCEFRenderer(transparent);
         // 纹理被取用时同步最新帧（见 MCEFRenderer.getTextureID 的说明）
         this.renderer.setBeforeUse(this::tick);
