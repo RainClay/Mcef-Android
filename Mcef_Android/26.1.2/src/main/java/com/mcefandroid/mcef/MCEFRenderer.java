@@ -276,10 +276,10 @@ public class MCEFRenderer {
         }
     }
 
-    /** 由 {@code RenderTickEvent.START} 递增的纯 Java 帧序号；事件里不做 JNI 或 GL。 */
+    /** 由 HUD 元素回调递增的纯 Java 帧序号；回调里不做 JNI 或 GL。 */
     private static volatile long minecraftFrameId;
 
-    /** 由 {@code MCEFMod} 在 {@code RenderTickEvent.START} 调用；只 ++，别的什么都不做。 */
+    /** 由 {@code MCEFMod} 注册的 HUD 元素每帧调用；只 ++，别的什么都不做。 */
     public static void beginMinecraftFrame() {
         minecraftFrameId++;
     }

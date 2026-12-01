@@ -100,39 +100,6 @@ public class MCEFBrowser extends CefBrowserOsr {
 
     private final MCEFClient client;
 
-    /**
-     * 转发层对象（com.cinemamod / net.ccbluex 的包装类）。
-     *
-     * <p>派发 JCEF 回调时必须传<b>这个</b>，不能传本体自己 ——
-     * 消费方用 {@code find { it.browserApi == instance }} 反查浏览器，
-     * {browserApi} 是包装类。传本体过去 equals 不成立，反查失败，
-     * 消费方就认为「浏览器还没初始化」，一直等到超时。</p>
-     */
-    private volatile Object outerWrapper;
-
-    /** 由转发层在构造后调用，把自己登记进来。 */
-    public void setOuterWrapper(Object wrapper) {
-        this.outerWrapper = wrapper;
-        LOGGER.info("setOuterWrapper handle={} wrapper={} identity={}",
-                handle, wrapper == null ? "null" : wrapper.getClass().getName(),
-                wrapper == null ? 0 : System.identityHashCode(wrapper));
-    }
-
-    /** 派发回调时用的对象：优先包装层，没有才退回本体。 */
-    public org.cef.browser.CefBrowser dispatchTarget() {
-        final Object w = outerWrapper;
-        if (w instanceof org.cef.browser.CefBrowser) {
-            LOGGER.info("dispatchTarget handle={} -> wrapper identity={}",
-                    handle, System.identityHashCode(w));
-            return (org.cef.browser.CefBrowser) w;
-        }
-        LOGGER.warn("dispatchTarget handle={} -> 本体 identity={} wrapper={} isCefBrowser={}",
-                handle, System.identityHashCode(this),
-                w == null ? "null" : w.getClass().getName(),
-                w instanceof org.cef.browser.CefBrowser);
-        return this;
-    }
-
     /** 消费方是否显式调用过 setCanvasSize（WebDisplays 会）。 */
     private volatile boolean canvasExplicitlySet;
 

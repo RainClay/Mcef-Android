@@ -32,6 +32,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -70,6 +71,9 @@ std::atomic<bool> g_wd_compatibility{true};
 // 会直接断开，此时发过去的东西全会被丢弃，日志里表现为"连上了但什么都没发生"。
 constexpr int kProtocolVersion = 2;
 constexpr const char* kHandshakeToken = "mcef-ipc-v2";
+// 上报给 Host，只用于日志（Host 会写进 mcef-bridge.log，方便对照两边版本）。
+// 改这里不影响兼容性 —— 协议版本才是硬门槛。
+constexpr const char* kModVersion = "2.4.0";
 
 // 握手等待时限。Host 侧同值；超时即视为对端不是我们的 Host。
 constexpr int kHandshakeTimeoutMs = 3000;
@@ -276,20 +280,79 @@ bool read_line_direct(int fd, std::string& out, int timeoutMs) {
 }
 
 // 执行握手。成功返回 true。
+// 从 JSON 串里取一个字符串字段。只用于握手这种极简报文。
+std::string handshake_field(const std::string& line, const char* key) {
+    const std::string pat = std::string("\"") + key + "\"";
+    size_t p = std::string::npos;
+    size_t search = 0;
+    while (true) {
+        const size_t cand = line.find(pat, search);
+        if (cand == std::string::npos) return {};
+        size_t after = cand + pat.size();
+        while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+        if (after < line.size() && line[after] == ':') { p = cand; break; }
+        search = cand + 1;
+    }
+    p = line.find(':', p + pat.size());
+    if (p == std::string::npos) return {};
+    p = line.find('"', p + 1);
+    if (p == std::string::npos) return {};
+    std::string out;
+    for (++p; p < line.size() && line[p] != '"'; ++p) {
+        if (line[p] == '\\' && p + 1 < line.size()) ++p;
+        out.push_back(line[p]);
+    }
+    return out;
+}
+
+int handshake_field_int(const std::string& line, const char* key, int def) {
+    const std::string pat = std::string("\"") + key + "\"";
+    size_t p = std::string::npos;
+    size_t search = 0;
+    while (true) {
+        const size_t cand = line.find(pat, search);
+        if (cand == std::string::npos) return def;
+        size_t after = cand + pat.size();
+        while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+        if (after < line.size() && line[after] == ':') { p = cand; break; }
+        search = cand + 1;
+    }
+    p = line.find(':', p + pat.size());
+    if (p == std::string::npos) return def;
+    ++p;
+    while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+    char* end = nullptr;
+    const long v = std::strtol(line.c_str() + p, &end, 10);
+    return end == line.c_str() + p ? def : static_cast<int>(v);
+}
+
+// 握手：先发 hello，再**逐字段校验**回复。
+//
+// 为什么校验得这么细：超时后重连的那条路上，如果对端其实是个旧版插件
+// （或者根本没起来、被别的进程占了端口），光看 "hello" 字样会不会误判？
+// 会 —— reply.find("\"hello\"") 在 {"error":"hello"} 这类报文里也命中。
+// 一旦误判为成功，后续 create 全都会被静默丢弃，表现是「连上了但没画面」，
+// 排查成本极高。
+//
+// 现在要求三项全对：cmd == "hello"、protocol == 本端版本、
+// hostVersion 非空。任一不符就断开重连，不在未校验的连接上发命令。
 bool do_handshake(int fd) {
     std::string hello = "{\"cmd\":\"hello\",\"protocol\":";
     hello += std::to_string(kProtocolVersion);
     hello += ",\"token\":\"";
     hello += kHandshakeToken;
+    hello += "\",\"modVersion\":\"";
+    hello += kModVersion;
     hello += "\"}";
     if (!write_line_direct(fd, hello)) return false;
 
     std::string reply;
     if (!read_line_direct(fd, reply, kHandshakeTimeoutMs)) return false;
-    // 只做粗校验：Host 回的 hello 带 protocol 字段即可。
-    // 完整 JSON 解析在这里不值得 —— 真正的校验在 Host 侧，这边的目的是
-    // "确认对端听得懂协议"，不是防伪造。
-    return reply.find("\"hello\"") != std::string::npos;
+
+    if (handshake_field(reply, "cmd") != "hello") return false;
+    if (handshake_field_int(reply, "protocol", -1) != kProtocolVersion) return false;
+    if (handshake_field(reply, "hostVersion").empty()) return false;
+    return true;
 }
 
 bool connect_once() {

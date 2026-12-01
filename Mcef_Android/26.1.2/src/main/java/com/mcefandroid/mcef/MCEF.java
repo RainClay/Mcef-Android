@@ -53,7 +53,8 @@ import java.util.List;
  * <p><b>没有全局浏览器注册表</b>：早先版本有 {@code ACTIVE} 列表和
  * {@code tickAll()}，现已删除 —— 帧上传由
  * {@link MCEFRenderer#getTextureID()} 按 MC 帧号驱动，不需要集中轮询。
- * 每帧的 {@code ++} 由 {@code MCEFMod} 在 {@code RenderTickEvent.START} 完成。</p>
+ * 每帧的 {@code ++} 由 {@code MCEFMod} 注册的 HUD 元素完成（26.x 没有
+ * {@code RenderTickEvent}，见该类注释）。</p>
  *
  * <h3>初始化时机</h3>
  * <p>{@code McefNative.init} 是<b>同步</b>的（返回即代表结果），所以
@@ -183,9 +184,12 @@ public final class MCEF {
     /**
      * 创建浏览器实例的工厂钩子。
      *
-     * <p>转发包（{@code com.cinemamod.mcef.MCEF}）要返回自己的子类，
-     * 否则消费方拿到的是本体类型，{@code instanceof com.cinemamod.mcef.MCEFBrowser}
-     * 会失败 —— WebDisplays 就是这么判断的。</p>
+     * <p>转发包（{@code com.cinemamod.mcef.MCEF} /
+     * {@code net.ccbluex...mcef.MCEF}）要返回自己的子类，否则消费方拿到的
+     * 是本体类型，它们的 {@code instanceof} 与引用相等比较都会失败 ——
+     * WebDisplays 判 {@code instanceof MCEFBrowser}，LiquidBounce 用
+     * {@code browsers.find { it.browserApi == instance }} 反查，两种都依赖
+     * 拿到的是**自己那层**的对象。</p>
      *
      * <p>转发包通过 {@link #setBrowserFactory} 注册自己的工厂。</p>
      */
