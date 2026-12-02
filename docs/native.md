@@ -144,6 +144,7 @@ Android 上 `/data/local/tmp` 之类临时目录常挂 `noexec`，从 jar 解压
 // mcef_ipc_client.cpp
 constexpr int kProtocolVersion = 2;
 constexpr const char* kHandshakeToken = "mcef-ipc-v2";
+constexpr const char* kModVersion = "2.4.0";   // 只进日志，不参与校验
 constexpr int kHandshakeTimeoutMs = 3000;
 ```
 
@@ -152,15 +153,39 @@ MC (libmcef.so)                          host (引擎插件)
     │                                        │
     ├── connect 127.0.0.1:39090 ───────────>│
     │                                        │
-    ├── {"cmd":"hello","protocol":2,         │  ← Host 校验 token + 版本
-    │    "token":"mcef-ipc-v2"} ───────────>│     不符即断开
+    ├── {"cmd":"hello","protocol":2,         │  ← Host 逐项校验：
+    │    "token":"mcef-ipc-v2",              │     cmd / token / protocol
+    │    "modVersion":"2.4.0"} ────────────>│     任一不符即断开
     │                                        │
     │<───────── {"cmd":"hello",              │
     │            "protocol":2,               │
-    │            "hostVersion":"..."}        │
+    │            "hostVersion":"..."}        │  ← MC 侧也逐项校验
     │                                        │
     ├── resync → create / loadUrl ... ─────>│  ← 握手通过后才发
 ```
+
+### 回复也要校验，不能只找字符串
+
+早期 MC 侧对回复只做一次 `find("\"hello\"") != npos`。这判据太松：
+`{"error":"hello"}` 这类报文也会命中。误判为成功后，后续 `create` 全被
+静默丢弃，**表现是「连上了但没画面」，日志里没有任何报错**。
+
+现在要求三项全对才认为握手成功：
+
+| 字段 | 判据 |
+|---|---|
+| `cmd` | `== "hello"` |
+| `protocol` | `== kProtocolVersion` |
+| `hostVersion` | 非空 |
+
+任一不符就 `close_current()` 并重连，**不在未校验的连接上发任何命令**。
+
+取值走 `handshake_field()` / `handshake_field_int()`，实现与
+`extract_json_string` 同一套逻辑：**候选位置后面紧跟 `:` 才算键**。
+这条规则不是多余的 —— 见下面「JSON 解析别停在值上」。
+
+Host 侧把 `modVersion` 写进日志（`handshake ok protocol=2 mod=2.4.0`），
+出问题时能一眼看出是 mod 旧了还是插件旧了。
 
 **握手放在 `g_resync_cb()` 之前，不是之后。** resync 会把本地已知浏览器
 全部重新 `create` 一遍；如果先发再校验，握手失败时这些命令会被静默丢弃 ——
@@ -172,6 +197,59 @@ MC (libmcef.so)                          host (引擎插件)
 Host 侧对应 `PROTOCOL_VERSION` / `HANDSHAKE_TOKEN`（`CefriumHostService`）。
 **改协议字段或语义时两边必须同步 bump**：mod 与插件分开发布，
 版本对不上时宁可拒绝连接。
+
+---
+
+## JSON 解析别停在值上
+
+这条咬过一整轮排查，值得单独记。
+
+Host 推 URL 变化时发的是：
+
+```json
+{"event":"url","id":1,"url":"http://127.0.0.1:44509/..."}
+        ↑ 这里有个值也叫 "url"
+```
+
+而朴素的取值实现是：
+
+```cpp
+size_t p = line.find("\"url\"");        // ← 先命中了 event 的**值**
+p = line.find(':', p + pat.size());     // 往后找冒号
+p = line.find('"', p + 1);              // 再找引号
+// 解析出来是字面量 url
+```
+
+于是 `mcef_host_set_url()` 把 `b->url` 覆盖成字符串 `"url"`。之后：
+
+```
+getURL() 返回 "url"
+  → reload() 调 loadURL("url")
+  → b->url = "url"        ← 自我污染，再也恢复不了
+```
+
+WebDisplays 不读 URL，所以这个 bug 从加 IPC 起就存在却一直没暴露。
+LiquidBounce 拿 URL 建浏览器，一上来就中招 —— 表现为
+「Waiting for browser to be initialized」30 秒后超时。
+
+### 判据
+
+**候选位置后面（跳过空白）必须紧跟 `:` 才算键**，否则继续往后找：
+
+```cpp
+size_t p = npos, search = 0;
+while (true) {
+    const size_t cand = line.find(pat, search);
+    if (cand == npos) return {};
+    size_t after = cand + pat.size();
+    while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+    if (after < line.size() && line[after] == ':') { p = cand; break; }
+    search = cand + 1;
+}
+```
+
+`extract_json_string` 与 `extract_json_int` 都按这个改，`handshake_field*`
+也复用同一套。
 
 ---
 
@@ -191,9 +269,14 @@ Host 侧对应 `PROTOCOL_VERSION` / `HANDSHAKE_TOKEN`（`CefriumHostService`）�
 
 ## 版权
 
-- 本仓库代码：见 [LICENSE](LICENSE)（GPL-3.0）
-- JCEF 的 API 形状来自 Chromium/CEF（BSD）
+- 本仓库代码：见 [LICENSE](../LICENSE)（GPL-3.0）
+- JCEF 的 API 形状来自 Chromium/CEF（BSD-3-Clause）
 - 上游 [CinemaMod MCEF](https://github.com/CinemaMod/mcef) 为 LGPL-2.1
+- [Cefrium](https://cefrium.com/)（Android 原生 CEF 移植）为
+  **LGPL-3.0-or-later 与 Cefrium Commercial 双许可**，
+  见 [LICENSE-CEFRIUM.md](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)。
+  **引擎插件 APK 里打包并在 Releases 分发** 其二进制（`libcef.so` 201.8 MB
+  + `icudtl.dat` / `*.pak`），因此需遵守 LGPL-3.0 的分发义务
 
 `org.cef.*` 是**按 JCEF 的公开 API 重新写的实现**，不是拷贝；
 `com.cinemamod.mcef.*` 保持同名同签名以兼容消费方，实现为全新编写。

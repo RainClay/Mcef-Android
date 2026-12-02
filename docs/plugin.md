@@ -64,6 +64,51 @@ host 跑在 `.cefhost` 进程，界面在主进程 —— **两个 JVM，内存�
 
 ---
 
+## 设置
+
+设置存在 **`files/host_settings.json`**，不是 SharedPreferences。
+
+原因：host 跑在 `.cefhost` 进程，界面在主进程 —— SharedPreferences 有
+**按进程的内存缓存**，界面改完 host 读到的还是启动时那份。文件是唯一
+可靠的跨进程通道（写临时文件再 rename，避免读到半截）。
+
+| 键 | 作用 | 取值 |
+|---|---|---|
+| `canvas_quality` | 画布尺寸 | `AUTO` / `SMOOTH` / `BALANCED` / `HD` / `ULTRA` |
+| `frame_rate_limit` | 帧率上限 | `FPS_15` / `FPS_30` / `FPS_60` / `UNLIMITED` |
+| `wd_compatibility` | WD 坐标语义 | bool |
+| `media_playback_without_gesture` | 免手势播放 | bool |
+| `auto_start_host` | 开机自动起 host | bool |
+| `log_level` | 日志详细度 | — |
+| `desktop_user_agent` | 伪装桌面 UA | string |
+
+### 画质档的「自动」
+
+| 档 | 画布 |
+|---|---|
+| `AUTO` | **跟随消费方** —— 用 mod 传来的尺寸 |
+| `SMOOTH` | 1280×720 |
+| `BALANCED` | 1600×900 |
+| `HD` | 1920×1080 |
+| `ULTRA` | 2560×1440 |
+
+固定档会覆盖 mod 请求的尺寸。**LiquidBounce 必须用 `AUTO`** ——
+它按 `viewport * quality` 算鼠标坐标，画布尺寸不一致就整体偏移。
+
+WebDisplays 用固定档更稳：它的屏幕尺寸固定，画质档决定清晰度；
+选 `AUTO` 会让画布跟着屏幕逻辑分辨率（1×1 屏幕只有 96×96），画面会糊。
+
+### WD 兼容开关
+
+只影响**坐标是否需要换算**，不是「要不要换算」。
+
+- **开**：WebDisplays 传的是屏幕逻辑分辨率（`方块尺寸*16-4 再*8`，
+  1×1 屏幕是 96×96），与画布不是一套，`clampX/clampY` 按比例缩放
+- **关**：消费方自己已经换算过（LiquidBounce 的 `transformMouse` 就是
+  `mouseX * quality`），再缩一次反而更偏
+
+---
+
 ## 构建
 
 ```bash
@@ -114,7 +159,7 @@ if (processName != null && processName.contains(":")) return false;
 连接建立后首包必须是 hello，3 秒内不到或不匹配就断开：
 
 ```
-{"cmd":"hello","protocol":2,"token":"mcef-ipc-v2"}
+{"cmd":"hello","protocol":2,"token":"mcef-ipc-v2","modVersion":"2.4.0"}
 ```
 
 校验通过后 host 回：
@@ -129,6 +174,22 @@ if (processName != null && processName.contains(":")) return false;
 | `token == "mcef-ipc-v2"` | `handshake rejected: bad token` |
 | `protocol == PROTOCOL_VERSION` | `handshake rejected: protocol N != 2 (mod 与插件版本不匹配，需同时更新)` |
 | 3 秒内收到首包 | `handshake timeout` |
+
+通过时记一行，含两边版本，出问题时能一眼看出是哪边旧了：
+
+```
+handshake ok protocol=2 mod=2.4.0 remote=/127.0.0.1:xxxxx
+```
+
+`modVersion` **只进日志、不参与校验** —— 加它不影响兼容性，
+真正的硬门槛是 `protocol`。
+
+### 反向也要校验
+
+MC 侧收到回复后同样逐字段核对（`cmd` / `protocol` / `hostVersion`），
+不是简单搜一下 `"hello"` 字样。早期那版只做字符串查找，
+`{"error":"hello"}` 这类报文也会命中，误判为成功后所有命令被静默丢弃 ——
+表现为「连上了但没画面」。
 
 **改协议字段或语义时必须同步 bump `PROTOCOL_VERSION`**（以及 mod 侧
 `kProtocolVersion`）。mod 与插件分开发布，版本对不上时宁可拒绝连接。
@@ -160,8 +221,35 @@ sendKeyEvent(android.view.KeyEvent)
 
 ## 许可证
 
-GPL-3.0，见 [LICENSE](LICENSE)。
+本仓库代码：GPL-3.0，见 [LICENSE](../LICENSE)。
 
-- Cefrium / Chromium：BSD 等，见上游
-- Zalith Launcher 2：GPL-3.0
-- 本插件代码：GPL-3.0
+### Cefrium 的双许可
+
+插件里打包了 Cefrium SDK 与 `libcef.so`，这部分**不适用**本仓库的 GPL-3.0：
+
+| 许可 | 适用 |
+|---|---|
+| **LGPL-3.0-or-later** | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享 |
+| **Cefrium Commercial** | 无法满足 LGPL 条款的产品，属 Production / Fleet 支持计划 |
+
+见 [LICENSE-CEFRIUM.md](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)。
+
+`libcef.so` 内部的第三方组件另有其许可（如 FFmpeg 为 LGPL-2.1），
+这些义务不因商业许可而变化。
+
+#### 分发义务
+
+APK 里打包了这些文件并在 Releases 分发，因此 LGPL-3.0 第 4 条适用：
+
+```
+lib/arm64-v8a/libcef.so     201.8 MB
+assets/icudtl.dat             8.9 MB
+assets/resources.pak          1.2 MB
+assets/chrome_*.pak           0.2 MB
+assets/stored-locales/*.pak   0.3 MB
+```
+
+需要做到：提供对应源码、保留版权与许可声明、允许使用者替换该库
+（以独立 `.so` 放在 `lib/arm64-v8a/` 即满足，未静态链接进我们的代码）。
+
+上游 CEF 本身（Marshall A. Greenblatt 及贡献者）是 BSD-3-Clause。

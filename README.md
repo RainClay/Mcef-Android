@@ -25,10 +25,10 @@ plugin/            引擎插件 APK：host 服务 + Cefrium + libcef.so
 native/
 └── mcef_bridge/   libmcef.so 的 C++/JNI 源码
 docs/
-├── mod.md         1.20.1 的详细文档（架构、帧驱动、踩坑、能力边界）
-├── plugin.md      插件的安装、构建、IPC 协议与握手
-├── native.md      native 层的设计决定与握手协议
-└── archive-26.1.2.md  26.1.2 的早期探索记录（已被 Fabric 工程取代）
+├── mod.md          1.20.1 的详细文档（架构、三重包名、帧驱动、踩坑）
+├── fabric-26.1.2.md 26.1.2 的差异与渲染管线对接
+├── plugin.md       插件的安装、设置、IPC 协议与握手
+└── native.md       native 层的设计决定与握手协议
 ```
 
 各工程独立构建，只有 IPC 协议（握手版本号）需要同步。
@@ -104,7 +104,7 @@ IPC 是**应答式**的 —— 不发 `getFrameInfo` 就不给帧。所以消费
 ```bash
 cd Mcef_Android/1.20.1
 bash gradlew build
-# 产物：build/libs/mcef-forge-2.3.1-1.20.1-android.jar
+# 产物：build/libs/mcef-forge-2.4.0-1.20.1-android.jar
 ```
 
 Java 17+，ForgeGradle 6。`libs/` 是可选本地覆盖入口。
@@ -188,6 +188,23 @@ bash gradlew :app:assembleDebug
 | `void addLifeSpanHandler(...)` | `CefClient addLifeSpanHandler(...)` | 上游支持链式调用 |
 | `sendMouseMove` 靠继承 | 本类必须声明 | LB 用 `invokevirtual` 到本类 |
 
+**还有一类更隐蔽：源码对、字节码错。** 顶部写了
+`import com.mcefandroid.mcef.MCEFClient;` —— **单类型导入优先级高于同包类**，
+于是源码里的 `public static MCEFClient getClient()` 被静默解析成父类类型。
+编译期不报（方法体返回父类实例给父类返回类型，合法），只有消费方按它
+编译时的描述符调用才炸。
+
+所以这类转发层**改完必须 `javap` 验证**：
+
+```bash
+javap -p com/cinemamod/mcef/MCEFBrowser.class | grep -F 'getRenderer'
+# 协变覆盖应该看到两个签名，少一个就不对
+```
+
+**工厂不能用 `ThreadLocal`。** 转发包的静态块在 `modloading-worker` 线程
+执行，浏览器在 `Render thread` 创建 —— ThreadLocal 在后者读到 `null`，
+工厂静默失效，表现为 `ClassCastException`。用 `static volatile`。
+
 **JSON 解析别停在「值」上。** `{"event":"url","id":1,"url":"http://..."}`，
 朴素地 `find("\"url\"")` 会先命中 `event` 的**值** `"url"`，解析出来就是
 字面量 `url`。然后 `reload()` 把这个错值回灌进 `pendingUrl`，自我污染后
@@ -252,9 +269,41 @@ rebuild，只在 `libraries.minecraft.net` 上，而那个 maven 没有 Gradle
 ## 版权
 
 - 本仓库代码：见 [LICENSE](LICENSE)（GPL-3.0）
-- JCEF 的 API 形状来自 Chromium/CEF（BSD）
+- JCEF 的 API 形状来自 Chromium/CEF（BSD-3-Clause）
 - 上游 [CinemaMod MCEF](https://github.com/CinemaMod/mcef) 为 LGPL-2.1
-- Cefrium 二进制：**不分发**，构建时由 `cefrium-sdk` AAR 解析
+
+### Cefrium
+
+[Cefrium](https://cefrium.com/)（Android 原生 CEF 移植）是**双许可**的
+（[原文](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)）：
+
+| 许可 | 适用 |
+|---|---|
+| **LGPL-3.0-or-later** | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享；应用代码可保持闭源 |
+| **Cefrium Commercial** | 无法满足 LGPL 条款的产品（如消费级设备不提供 Installation Information），属 Production / Fleet 支持计划 |
+
+`libcef.so` 内部的第三方组件另有其许可，例如 FFmpeg 为 LGPL-2.1，
+这些义务不因商业许可而变化。
+
+### 二进制分发
+
+**引擎插件 APK 里确实打包了 Cefrium 二进制**，并在 Releases 分发：
+
+```
+lib/arm64-v8a/libcef.so          201.8 MB
+assets/icudtl.dat                  8.9 MB
+assets/resources.pak               1.2 MB
+assets/*.pak                       0.5 MB
+```
+
+这正是 LGPL-3.0 的适用场景 —— 分发二进制时需一并满足其条款：
+
+- 提供对应源码（Cefrium 的 [cef-android](https://codeberg.org/cefrium/cef-android/tree/android-port) 仓库）
+- 保留版权与许可声明（`LICENSES/` 目录、REUSE 元数据）
+- 允许使用者替换/重新链接该库（LGPL 第 4 条，共享库形式即可满足）
+
+本仓库自身代码按 GPL-3.0 发布；插件里那部分二进制仍归 Cefrium 的
+LGPL-3.0（或另取的商业许可）。
 
 ---
 

@@ -5,7 +5,7 @@
 做法：按 JCEF 的公开 API 重写 `org.cef.*` / `com.cinemamod.mcef.*` 两层，
 底层不接 JCEF 的 libcef，而是接引擎插件里跑着的 **Cefrium**（通过 `libmcef.so` 的 IPC）。
 
-- 版本：`2.2.1-1.20.1-android`
+- 版本：`2.4.0-1.20.1-android`
 - 许可证：[GPL-3.0-or-later](LICENSE)
 - 目标：Forge 1.20.1（`47.4.0`），Java 17 字节码
 - modId：`mcef`（与上游同名，见下方「与上游的关系」）
@@ -16,13 +16,78 @@
 
 ```
 MC JVM（纯 OpenJDK，加载不到 android.*）
-  └── com.cinemamod.mcef.*        本项目
+  └── com.cinemamod.mcef.*        转发层（本文件所在的包）
+        ├── com.mcefandroid.mcef.*  本体，所有实现
         ├── org.cef.*             本项目（JCEF API 兼容层）
         └── McefNative（JNI）
               └── libmcef.so
                     └── IPC  socket 127.0.0.1:39090
                           └── 引擎插件的 .cefhost 进程（ART + Cefrium + libcef）
 ```
+
+## 三重包名
+
+实现只写一份，用转发层适配不同消费方的包名：
+
+```
+com.mcefandroid.mcef      本体 —— 所有实现都在这里
+├── com.cinemamod.mcef    转发 —— WebDisplays 按上游 CinemaMod 包名编译
+└── net.ccbluex...mcef    转发 —— LiquidBounce 按 CCBlueX 包名编译
+```
+
+JNI 侧 `kTargetClasses` 登记三个类名，`RegisterNatives` 对三者都生效。
+各版本目录共享同一份 `org.cef` 与 `com.mcefandroid`，版本号因此统一。
+
+### 转发层怎么写：继承 + 补类型敏感的几处
+
+绝大多数方法靠继承就够。但有两类必须在本包**显式声明**：
+
+1. **参数或返回值是本包的类** —— 父类签名用的是 `com.mcefandroid` 那套，
+   描述符对不上，消费方按自己的包名调就是 `NoSuchMethodError`
+2. **返回值需要协变** —— 比如 `getRenderer()` 要返回本包 `MCEFRenderer`
+
+```java
+// 参数跨包：本包接口继承本体接口，直接强转转发
+public void setCursorChangeListener(MCEFCursorChangeListener listener) {
+    super.setCursorChangeListener(
+            (com.mcefandroid.mcef.listeners.MCEFCursorChangeListener) listener);
+}
+
+// 返回值跨包：协变覆盖，JVM 会自动生成 bridge 兼顾两条路径
+@Override
+public MCEFRenderer getRenderer() { ... }
+```
+
+协变覆盖要求**实例本身就是子类**，光改返回类型不够。所以本体留了三个
+工厂钩子，转发包在静态块里注册：
+
+| 工厂 | 作用 |
+|---|---|
+| `setBrowserFactory` | 造本包的 `MCEFBrowser`，让 `instanceof` 判得中 |
+| `setClientFactory` | 造本包的 `MCEFClient`，让 `getClient()` 返回子类 |
+| `setRendererFactory` | 造本包的 `MCEFRenderer`，支撑上面的协变覆盖 |
+
+**三个工厂都必须是 `static`，不能用 `ThreadLocal`。** 转发包的静态块通常在
+`modloading-worker` 线程执行，浏览器在 `Render thread` 创建 —— ThreadLocal
+在后者读到 `null`，工厂静默失效，表现为 `ClassCastException`。
+
+### 改完必须 javap 验证
+
+源码「看起来有方法」和字节码「有那个描述符」是两回事。这个项目里
+两个最隐蔽的 bug 都是**源码对、字节码错**：
+
+- 顶部写了 `import com.mcefandroid.mcef.MCEFClient;`（单类型导入优先级高于
+  同包类），源码里的 `public static MCEFClient getClient()` 被静默解析成父类
+- 局部替换误删了方法声明，父类恰好有同名不同类型的方法，编译期不报
+
+验证方法：
+
+```bash
+javap -p com/cinemamod/mcef/MCEFBrowser.class | grep -F 'sendKeyPress(int, long, int)'
+javap -p com/cinemamod/mcef/MCEFBrowser.class | grep getRenderer   # 应看到两个签名
+```
+
+---
 
 ### 为什么不能直接调 Cefrium
 
@@ -185,7 +250,7 @@ String url = browser.getURL();
 ## 构建
 
 ```bash
-./gradlew build          # → build/libs/mcef-forge-2.2.1-1.20.1-android.jar
+./gradlew build          # → build/libs/mcef-forge-2.4.0-1.20.1-android.jar
 ```
 
 运行 Gradle 的 JVM 需要 **JDK 17 或更高**；输出固定为 Java 17 字节码（MC 1.20.1 的 class 是 v61）。
@@ -443,6 +508,76 @@ MC 可能还在切 FBO、用别的 texture unit。
 
 ---
 
+### 9. `Missing data pack mod:mcef` —— 装了双份
+
+```
+Loading mod: mcef-forge-2.1.6-1.20.1.jar          ← 上游 CinemaMod 原版
+Loading mod: mcef-forge-2.4.0-1.20.1-android.jar  ← 本项目
+Missing data pack mod:mcef
+```
+
+两个 jar 的 **modId 都是 `mcef`**（刻意同名，好让依赖它的 mod 找得到）。
+同时装会互相覆盖资源与 metadata。日志分析平台会报「可能未安装模组 mcef」，
+因为看到的是残缺的那一份。
+
+**删掉上游那个 jar。**
+
+### 10. `NoSuchMethodError: getClient()` —— import 遮蔽同包类
+
+```
+java.lang.NoSuchMethodError:
+  'com.cinemamod.mcef.MCEFClient com.cinemamod.mcef.MCEF.getClient()'
+    at net.montoyo.wd.utilities.browser.WDBrowser.createBrowser(WDBrowser.java:15)
+```
+
+查字节码发现实际签名是：
+
+```
+public static com.mcefandroid.mcef.MCEFClient getClient();   ← 父类！
+```
+
+根源是文件顶部这一行：
+
+```java
+import com.mcefandroid.mcef.MCEFClient;
+```
+
+**Java 的单类型导入优先于同包类。** 于是源码里写的 `MCEFClient` 指向本体，
+`sources` 看着完全正常，字节码是错的。编译期也不报 —— 方法体返回父类实例
+给父类返回类型，合法。
+
+修法：删掉这类 import。转发层里凡是同包的类名，一律不加 import。
+
+### 11. `NoSuchMethodError: setCursorChangeListener` —— 参数类型跨包
+
+```
+java.lang.NoSuchMethodError:
+  'void com.cinemamod.mcef.MCEFBrowser.setCursorChangeListener(
+      com.cinemamod.mcef.listeners.MCEFCursorChangeListener)'
+```
+
+父类的同名方法接收的是 `com.mcefandroid.mcef.listeners.MCEFCursorChangeListener`，
+**描述符不同，继承不抵消**。本包必须重声明一次。
+
+好在本包的监听器接口本身继承本体接口，直接强转转发即可，不需要适配器。
+
+### 12. `ClassCastException: MCEFRenderer` —— ThreadLocal 工厂跨线程失效
+
+```
+java.lang.ClassCastException: com.mcefandroid.mcef.MCEFRenderer
+    cannot be cast to com.cinemamod.mcef.MCEFRenderer
+    at com.cinemamod.mcef.MCEFBrowser.getRenderer(MCEFBrowser.java:76)
+```
+
+协变覆盖本身是对的（消费方确实调进来了），炸在强转上 —— 说明拿到的
+还是父类实例，`RendererFactory` 没生效。
+
+原因：工厂放进了 `ThreadLocal`。转发包静态块在 `modloading-worker` 线程
+执行，浏览器在 `Render thread` 创建，后者读到 `null`。
+
+**改成 `static volatile`。** 整个进程只有一个转发包在起作用（modId 唯一），
+不存在需要按线程隔离的场景。
+
 ## 与上游 mcef-forge 的差异
 
 | 项 | 上游 CinemaMod mcef-forge | 本项目 |
@@ -484,10 +619,43 @@ MC 可能还在切 FBO、用别的 texture unit。
 | `MCEFMod` / `McefNative` | — | 原创 | GPL-3.0 头 |
 | `native/mcef_bridge/` | — | 原创 | GPL-3.0 头 |
 | `host-plugin` 全部代码 | — | **原创** | GPL-3.0 头 |
-| Cefrium 二进制 | 未知 | **不分发** | 构建时由 `cefrium-sdk` AAR 解析 |
 | WebDisplays | MIT | 消费方 | 无需动作 |
 
 本分支整体按 [GPL-3.0](LICENSE) 发布。第三方组件的原始版权与许可声明保留在各文件头中。
+
+### Cefrium：LGPL-3.0-or-later 与商业许可以外的双许可
+
+[Cefrium](https://cefrium.com/)（Android 原生 CEF 移植）是双许可的，
+[原文在此](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)：
+
+| 许可 | 适用 |
+|---|---|
+| **LGPL-3.0-or-later** | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享；应用代码可保持闭源 |
+| **Cefrium Commercial** | 无法满足 LGPL 条款的产品（如消费级设备不提供 Installation Information），属 Production / Fleet 支持计划，不单独出售 |
+
+`libcef.so` 内部的第三方组件另有其许可 —— 例如 FFmpeg 为 LGPL-2.1，
+这些义务不因商业许可而变化。
+
+#### 分发义务
+
+**引擎插件 APK 里打包并分发了 Cefrium 二进制**（这也是 LGPL-3.0 的适用前提）：
+
+```
+lib/arm64-v8a/libcef.so     201.8 MB
+assets/icudtl.dat             8.9 MB
+assets/resources.pak          1.2 MB
+assets/chrome_*.pak           0.2 MB
+assets/stored-locales/*.pak   0.3 MB
+```
+
+分发时必须满足：
+
+1. **提供对应源码** —— Cefrium 的 [cef-android 仓库](https://codeberg.org/cefrium/cef-android/tree/android-port)
+2. **保留版权与许可声明** —— `LICENSES/` 目录、REUSE 元数据
+3. **允许替换/重新链接** —— LGPL 第 4 条。以独立 `.so` 形式放 `lib/arm64-v8a/` 即满足，未静态链接进我们的代码
+
+注意区分：本仓库自己的代码是 GPL-3.0；APK 里的 `libcef.so` 及相关资源
+归 Cefrium 的 LGPL-3.0（或另取的商业许可），两者不冲突。
 
 ---
 
