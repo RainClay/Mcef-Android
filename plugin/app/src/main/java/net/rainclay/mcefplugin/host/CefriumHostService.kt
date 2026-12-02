@@ -65,7 +65,9 @@ import kotlin.concurrent.thread
  * - 创建 OSR CefriumBrowser；
  * - 执行 loadUrl/eval/elementsAtPoint/domSnapshot；
  * - 通过 cefriumQuery 把 DOM JSON 回给 libmcef.so；
- * - OnPaint 帧暂时只记录日志，后续升级为二进制 frame IPC 或共享内存。
+ * - OnPaint 帧经二进制通道回传：JSON header 行 + 紧跟的裸 BGRA 字节
+ *   （见 writeFrame）。不走 Base64 —— 1280x720 一帧 3.5 MB，
+ *   编码开销与体积都不可接受。
  */
 class CefriumHostService : Service() {
     private val running = AtomicBoolean(false)
@@ -159,8 +161,10 @@ class CefriumHostService : Service() {
      * 当前日志级别。
      *
      * <p><b>每次写日志都现读</b>，而不是 onCreate 时缓存一份：设置页改档位
-     * 不应该还要用户重启承载进程 —— 而这一步用户根本不知道要做。
-     * SharedPreferences 读的是进程内缓存，成本可忽略。</p>
+     * 不应该还要用户重启承载进程 —— 而这一步用户根本不知道要做。</p>
+     *
+     * <p>{@link HostSettings} 读的是 {@code files/host_settings.json}，
+     * 一次小文件读取，相比写日志本身的开销可忽略。</p>
      */
     private val logLevel: HostSettings.LogLevel
         get() = HostSettings.logLevel
@@ -343,7 +347,7 @@ class CefriumHostService : Service() {
      *
      * <p>为什么不用设置页直接发：设置页与 host 是两个进程，
      * 跨进程通知要 Binder。而心跳本来就每 2 秒跑一次，顺手比对一下
-     * 一个 SharedPreferences 布尔值的成本可以忽略。</p>
+     * 从 {@code host_settings.json} 读到的布尔值，成本可忽略。</p>
      */
     @Volatile
     private var lastSentWdCompat: Int = -1
