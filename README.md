@@ -4,6 +4,11 @@
 **JCEF 的 Java API**，让依赖 `org.cef.*` 的 mod 能跑在 Android 上的
 Minecraft 里，**不改一行消费方代码**。
 
+# 声明
+
+本项目使用AI制作，感谢理解。
+如果有疑问请提交Issue
+
 两套已验证的组合：
 
 | 组合                          | 消费方              | 状态        |
