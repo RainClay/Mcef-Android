@@ -50,7 +50,7 @@ constexpr size_t kMaxOutboundBytes = 4 * 1024 * 1024;
 
 std::mutex g_send_mutex;
 std::thread g_rx_thread;
-// g_want：客户端生命周期（stop 置 false）；g_running：当前 socket 是否连通。
+// g_want：客户端生命周期（stop 置 false）；g_running：为true时代表握手完毕可以连通
 std::atomic<bool> g_want{false};
 std::atomic<bool> g_running{false};
 std::atomic<int> g_fd{-1};
@@ -409,7 +409,12 @@ bool connect_once() {
     timeval send_timeout{};
     send_timeout.tv_sec = 2;
     ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
-
+    
+    //校验do_handshake是否完成，未完成强制让g_running返回false
+    if (!do_handshake(fd)) {
+        :: close(fd);
+        return false;
+    }
     g_fd.store(fd);
     g_running.store(true);
     return true;
@@ -517,14 +522,7 @@ void rx_main() {
             std::this_thread::sleep_for(std::chrono::seconds(1));
             continue;
         }
-        const int fd = g_fd.load();
-        if (fd < 0 || !do_handshake(fd)) {
-            // 握手失败：对端不是我们的 Host，或者版本不匹配。
-            // 断开重连，不要在未校验的连接上发任何命令。
-            close_current();
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-            continue;
-        }
+        // if (fd < 0 || !do_handshake(fd)) 在g_running已经判断了握手是否成功此已经不再需要
         if (g_resync_cb) {
             g_resync_cb(); // 把本地已知浏览器重新发给 Host（create 幂等）。
         }

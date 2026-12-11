@@ -6,12 +6,15 @@ Minecraft 里，**不改一行消费方代码**。
 
 两套已验证的组合：
 
-| 组合 | 消费方 | 状态 |
-|---|---|---|
-| MC **1.20.1** / Forge 47.4.28 | WebDisplays | ✅ 实机验证 |
+| 组合                          | 消费方              | 状态        |
+| ----------------------------- | ------------------- | ----------- |
+| MC **1.20.1** / Forge 47.4.28 | WebDisplays         | ✅ 实机验证 |
 | MC **26.1.2** / Fabric 0.20.1 | LiquidBounce 0.38.0 | ✅ 实机验证 |
 
 宿主环境：Zalith Launcher 2 + MobileGlues。
+
+> 理论上Fold Craft Launcher + MobileGlues也可以用
+> 如果遇到警告请选择无视风险! 因为FCL查modid 本mod还是上游的modid
 
 ---
 
@@ -47,10 +50,10 @@ com.mcefandroid.mcef      本体 —— 12 个类，所有实现都在这里
 
 转发方式分两种，取舍不同：
 
-| 类 | 方式 | 本体加方法时 |
-|---|---|---|
-| `MCEFBrowser` / `MCEFRenderer` / `MCEFClient` / `MCEFApp` / listener | **继承本体** | 自动可用 |
-| `MCEF` / `McefNative` | **静态转发** | 要手工补一个，否则 `NoSuchMethodError` |
+| 类                                                                   | 方式         | 本体加方法时                           |
+| -------------------------------------------------------------------- | ------------ | -------------------------------------- |
+| `MCEFBrowser` / `MCEFRenderer` / `MCEFClient` / `MCEFApp` / listener | **继承本体** | 自动可用                               |
+| `MCEF` / `McefNative`                                                | **静态转发** | 要手工补一个，否则 `NoSuchMethodError` |
 
 **`MCEFBrowser` 不能只做委托。** LB 有三处依赖它是
 `org.cef.browser.CefBrowser` 的子类型：`onAfterCreated` / `onLoadEnd` 的形参、
@@ -152,23 +155,23 @@ bash gradlew :app:assembleDebug
 > 下表是**本项目当前实现**的能力边界，不代表 Cefrium 的上限。
 > 标注「本项目未升级」的项，引擎侧已有 API，只是 host 还没接。
 
-| 功能 | 状态 | 说明 |
-|---|---|---|
-| **画面渲染** | ✅ | OSR；1.20.1 走裸 GL，26.1.2 走 `GpuTexture` |
-| **鼠标** | ✅ | move/down/up/wheel，含 LB 的 `sendMouse*` 四参形态 |
-| **键盘** | ✅ | 字符走 `imeCommitText`，按键走 `sendKeyEvent(KeyEvent)`。**五参版要 Windows 键码，别用** |
-| **JS 查询** | ✅ | `cefQuery` 往返 |
-| **JCEF 生命周期回调** | ✅ | `onAfterCreated` / `onLoadEnd` 由转发层主动派发 |
-| **IPC 握手** | ✅ | 首包必须 `{cmd:hello, protocol, token}`，3 秒超时断开 |
-| **画质档** | ✅ | 720p / 900p / 1080p / 1440p / **自动（跟随消费方）** |
-| **帧率上限** | ✅ | 15 / 30 / 60 / 不限 |
-| **暂停保护** | ✅ | 暂停时仍拉帧，但跳过 GL 上传 |
-| **`N_DoMessageLoopWork`** | ⚠️ 空实现 | 宿主进程自己挂在 Android Looper 上，MC 侧没有循环可泵 |
-| **标题回调** | ❌ `getTitle()` 恒空串 | Cefrium 0.21.0 已提供，本项目未升级 |
-| **光标监听** | ❌ 不会触发 | 两侧都没有 cursor 命令 |
-| **资源拦截** | ⚠️ 只能放行/拦截 | Cefrium 0.21.0 的 `CefriumResourceInterceptor` 可改写响应，本项目未升级 |
-| **子 frame** | ⚠️ 只支持主 frame | Cefrium 0.19.0 起有 `PopupHandler.onCreateWindow`，本项目未接入 |
-| **前进/后退** | ❌ 空实现 | IPC 协议没有这两个命令 |
+| 功能                      | 状态                   | 说明                                                                                     |
+| ------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
+| **画面渲染**              | ✅                     | OSR；1.20.1 走裸 GL，26.1.2 走 `GpuTexture`                                              |
+| **鼠标**                  | ✅                     | move/down/up/wheel，含 LB 的 `sendMouse*` 四参形态                                       |
+| **键盘**                  | ✅                     | 字符走 `imeCommitText`，按键走 `sendKeyEvent(KeyEvent)`。**五参版要 Windows 键码，别用** |
+| **JS 查询**               | ✅                     | `cefQuery` 往返                                                                          |
+| **JCEF 生命周期回调**     | ✅                     | `onAfterCreated` / `onLoadEnd` 由转发层主动派发                                          |
+| **IPC 握手**              | ✅                     | 首包必须 `{cmd:hello, protocol, token}`，3 秒超时断开                                    |
+| **画质档**                | ✅                     | 720p / 900p / 1080p / 1440p / **自动（跟随消费方）**                                     |
+| **帧率上限**              | ✅                     | 15 / 30 / 60 / 不限                                                                      |
+| **暂停保护**              | ✅                     | 暂停时仍拉帧，但跳过 GL 上传                                                             |
+| **`N_DoMessageLoopWork`** | ⚠️ 空实现              | 宿主进程自己挂在 Android Looper 上，MC 侧没有循环可泵                                    |
+| **标题回调**              | ❌ `getTitle()` 恒空串 | Cefrium 0.21.0 已提供，本项目未升级                                                      |
+| **光标监听**              | ❌ 不会触发            | 两侧都没有 cursor 命令                                                                   |
+| **资源拦截**              | ⚠️ 只能放行/拦截       | Cefrium 0.21.0 的 `CefriumResourceInterceptor` 可改写响应，本项目未升级                  |
+| **子 frame**              | ⚠️ 只支持主 frame      | Cefrium 0.19.0 起有 `PopupHandler.onCreateWindow`，本项目未接入                          |
+| **前进/后退**             | ❌ 空实现              | IPC 协议没有这两个命令                                                                   |
 
 ---
 
@@ -180,13 +183,13 @@ bash gradlew :app:assembleDebug
 下面这些都表现为 `NoSuchMethodError` / `NoClassDefFoundError`，
 **编译期发现不了**（消费方不在编译 classpath 上），只有实跑才暴露：
 
-| 写的 | 该写的 | 差异 |
-|---|---|---|
-| `getSettings()` 返回内部类 `MCEF.Settings` | 顶层 `MCEFSettings` | 嵌套类 ≠ 顶层类 |
-| `setOkHttpClient(Object)` | `setOkHttpClient(OkHttpClient)` | 参数类型是签名的一部分 |
-| `getClient()` 返回 `com.mcefandroid...MCEFClient` | `net.ccbluex...cef.MCEFClient` | 返回类型同理 |
-| `void addLifeSpanHandler(...)` | `CefClient addLifeSpanHandler(...)` | 上游支持链式调用 |
-| `sendMouseMove` 靠继承 | 本类必须声明 | LB 用 `invokevirtual` 到本类 |
+| 写的                                              | 该写的                              | 差异                         |
+| ------------------------------------------------- | ----------------------------------- | ---------------------------- |
+| `getSettings()` 返回内部类 `MCEF.Settings`        | 顶层 `MCEFSettings`                 | 嵌套类 ≠ 顶层类              |
+| `setOkHttpClient(Object)`                         | `setOkHttpClient(OkHttpClient)`     | 参数类型是签名的一部分       |
+| `getClient()` 返回 `com.mcefandroid...MCEFClient` | `net.ccbluex...cef.MCEFClient`      | 返回类型同理                 |
+| `void addLifeSpanHandler(...)`                    | `CefClient addLifeSpanHandler(...)` | 上游支持链式调用             |
+| `sendMouseMove` 靠继承                            | 本类必须声明                        | LB 用 `invokevirtual` 到本类 |
 
 **还有一类更隐蔽：源码对、字节码错。** 顶部写了
 `import com.mcefandroid.mcef.MCEFClient;` —— **单类型导入优先级高于同包类**，
@@ -252,13 +255,13 @@ rebuild，只在 `libraries.minecraft.net` 上，而那个 maven 没有 Gradle
 
 ## 与上游的关系
 
-| 项 | 上游 CinemaMod mcef-forge | 本项目 |
-|---|---|---|
-| 底层 | JCEF → libcef（桌面 C++） | libmcef.so → IPC → 引擎插件里的 Cefrium |
-| 平台 | 桌面（Windows/Mac/Linux） | **仅 Android** |
-| 引擎初始化 | MCEF 自己下载/加载 libcef | 引擎插件负责，MC 侧只连 IPC |
-| 包名 | `com.cinemamod.mcef` | 三重：`com.mcefandroid`（本体）+ 两个转发 |
-| JNI 绑定 | 无 | `JNI_OnLoad` 动态注册（符号名不含包名） |
+| 项         | 上游 CinemaMod mcef-forge | 本项目                                    |
+| ---------- | ------------------------- | ----------------------------------------- |
+| 底层       | JCEF → libcef（桌面 C++） | libmcef.so → IPC → 引擎插件里的 Cefrium   |
+| 平台       | 桌面（Windows/Mac/Linux） | **仅 Android**                            |
+| 引擎初始化 | MCEF 自己下载/加载 libcef | 引擎插件负责，MC 侧只连 IPC               |
+| 包名       | `com.cinemamod.mcef`      | 三重：`com.mcefandroid`（本体）+ 两个转发 |
+| JNI 绑定   | 无                        | `JNI_OnLoad` 动态注册（符号名不含包名）   |
 
 `org.cef.*` 是**按 JCEF 的公开 API 重新写的实现**，不是拷贝；
 `com.cinemamod.mcef.*` / `net.ccbluex...mcef.*` 保持同名同签名以兼容消费方。
@@ -277,9 +280,9 @@ rebuild，只在 `libraries.minecraft.net` 上，而那个 maven 没有 Gradle
 [Cefrium](https://cefrium.com/)（Android 原生 CEF 移植）是**双许可**的
 （[原文](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)）：
 
-| 许可 | 适用 |
-|---|---|
-| **LGPL-3.0-or-later** | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享；应用代码可保持闭源 |
+| 许可                   | 适用                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| **LGPL-3.0-or-later**  | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享；应用代码可保持闭源                               |
 | **Cefrium Commercial** | 无法满足 LGPL 条款的产品（如消费级设备不提供 Installation Information），属 Production / Fleet 支持计划 |
 
 `libcef.so` 内部的第三方组件另有其许可，例如 FFmpeg 为 LGPL-2.1，
@@ -298,7 +301,7 @@ assets/*.pak                       0.5 MB
 
 这正是 LGPL-3.0 的适用场景 —— 分发二进制时需一并满足其条款：
 
-- 提供对应源码（Cefrium 的 [cef-android](https://codeberg.org/cefrium/cef-android/tree/android-port) 仓库）
+- 提供对应源码（Cefrium 的 [cef-android](https://codeberg.org/cefrium/cef-android) 仓库）
 - 保留版权与许可声明（`LICENSES/` 目录、REUSE 元数据）
 - 允许使用者替换/重新链接该库（LGPL 第 4 条，共享库形式即可满足）
 
