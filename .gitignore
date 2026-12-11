@@ -28,10 +28,11 @@ replay_pid*
 build/
 build*.log
 
+#sdk之类的不再由lib提供
 #   cefrium-sdk-*.jar   ≈ 62 MB
 #   minecraft-*.jar     ≈ 36 MB
 #   android.jar         ≈ 26 MB
-libs/
+#libs/
 
 # IDE
 .idea/
@@ -51,3 +52,8 @@ plugin/buildSrc/build/
 plugin/.gradle/
 plugin/buildSrc/.gradle/
 plugin/.kotlin/
+#不忽略各版本gradle目录下面的gradle-wrapper.jar和26.1.2的lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar
+!plugin/gradle/wrapper/gradle-wrapper.jar
+!Mcef_Android/1.20.1/gradle/wrapper/gradle-wrapper.jar
+!Mcef_Android/26.1.2/gradle/wrapper/gradle-wrapper.jar
+!Mcef_Android/26.1.2/libs/lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar
