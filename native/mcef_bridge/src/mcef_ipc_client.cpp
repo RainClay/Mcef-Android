@@ -409,10 +409,18 @@ bool connect_once() {
     timeval send_timeout{};
     send_timeout.tv_sec = 2;
     ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send_timeout, sizeof(send_timeout));
-    
-    //校验do_handshake是否完成，未完成强制让g_running返回false
+
+    // 握手必须在发布连接状态**之前**完成。
+    //
+    // 早期实现是先把 g_fd / g_running 置位，再由 rx_main 在循环里握手 ——
+    // 那段时间窗口里 g_running 已经是 true，任何读它的代码（命令发送、
+    // JNI 侧的 isConnected）都会认为「已连上」，于是在未校验的连接上发命令。
+    // 握手失败时这些命令全被静默丢弃，表现为「连上了但什么都没发生」。
+    //
+    // 现在握手内联在这里：失败就连 fd 一起关掉，g_fd/g_running 保持初始值，
+    // 上层永远看不到「假的已连接」。
     if (!do_handshake(fd)) {
-        :: close(fd);
+        ::close(fd);
         return false;
     }
     g_fd.store(fd);
@@ -518,11 +526,12 @@ void run_connection() {
 // 接收线程主体：连不上/掉线时按 1s 间隔重连；每次成功连上后触发 resync。
 void rx_main() {
     while (g_want.load()) {
+        // connect_once 返回 true 即代表：socket 已连 + 握手已过。
+        // 未通过握手的连接根本不会走到这里（里面已经关 fd 并返回 false）。
         if (!connect_once()) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
             continue;
         }
-        // if (fd < 0 || !do_handshake(fd)) 在g_running已经判断了握手是否成功此已经不再需要
         if (g_resync_cb) {
             g_resync_cb(); // 把本地已知浏览器重新发给 Host（create 幂等）。
         }
