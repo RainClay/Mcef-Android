@@ -61,11 +61,11 @@ public MCEFRenderer getRenderer() { ... }
 协变覆盖要求**实例本身就是子类**，光改返回类型不够。所以本体留了三个
 工厂钩子，转发包在静态块里注册：
 
-| 工厂 | 作用 |
-|---|---|
-| `setBrowserFactory` | 造本包的 `MCEFBrowser`，让 `instanceof` 判得中 |
-| `setClientFactory` | 造本包的 `MCEFClient`，让 `getClient()` 返回子类 |
-| `setRendererFactory` | 造本包的 `MCEFRenderer`，支撑上面的协变覆盖 |
+| 工厂                 | 作用                                             |
+| -------------------- | ------------------------------------------------ |
+| `setBrowserFactory`  | 造本包的 `MCEFBrowser`，让 `instanceof` 判得中   |
+| `setClientFactory`   | 造本包的 `MCEFClient`，让 `getClient()` 返回子类 |
+| `setRendererFactory` | 造本包的 `MCEFRenderer`，支撑上面的协变覆盖      |
 
 **三个工厂都必须是 `static`，不能用 `ThreadLocal`。** 转发包的静态块通常在
 `modloading-worker` 线程执行，浏览器在 `Render thread` 创建 —— ThreadLocal
@@ -110,7 +110,7 @@ public static CefriumBrowser CefriumBrowser.createWithSurface(android.app.Activi
 在 MC 里 `import com.cefrium.Cefrium` 就是运行期 `NoClassDefFoundError: android/content/Context`。
 
 所以 **MC 侧这一整套必须零 `android.*` 依赖**，只能走 JNI + IPC。
-可以验证：LiquidBounce 的 `mcef-3.3.1-26.1.jar` 里 `android/` 引用数是 **0**。
+可以验证：LiquidBounce 的 `mcef-3.3.1-26.1.jar` 里 `android/` 引用数是 **0**(来自于仓库未公开时的修改)。
 
 ---
 
@@ -168,11 +168,11 @@ glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0,
 
 **这个组合不是按规范推的，是试出来的：**
 
-| 组合 | 结果 |
-|---|---|
-| `GL_RGBA` + `GL_UNSIGNED_BYTE` | gl4es 崩在 `__memcpy_aarch64_simd`（`R2=0x1400` = 1280×4，正好一行） |
-| `GL_BGRA` + `INT_8_8_8_8_REV` 直传 | 不崩，但**红蓝反转** |
-| `GL_BGRA` + `INT_8_8_8_8_REV` + CPU 交换 | ✅ 当前方案 |
+| 组合                                     | 结果                                                                 |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| `GL_RGBA` + `GL_UNSIGNED_BYTE`           | gl4es 崩在 `__memcpy_aarch64_simd`（`R2=0x1400` = 1280×4，正好一行） |
+| `GL_BGRA` + `INT_8_8_8_8_REV` 直传       | 不崩，但**红蓝反转**                                                 |
+| `GL_BGRA` + `INT_8_8_8_8_REV` + CPU 交换 | ✅ 当前方案                                                          |
 
 也就是说这条驱动路径实际按 RGBA 解释数据，所以先交换再交给它。
 
@@ -317,6 +317,7 @@ NativeLibPlugin 协议把该目录加进 MC 进程的 `LD_LIBRARY_PATH`。
 
 ```cpp
 const char* const kTargetClasses[] = {
+    "com/mcefandroid/mcef/nativebridge/McefNative",
     "net/ccbluex/liquidbounce/mcef/nativebridge/McefNative",   // 既有消费方
     "com/cinemamod/mcef/nativebridge/McefNative",              // 本项目
 };
@@ -350,12 +351,12 @@ MC (libmcef.so)                          host (引擎插件)
 
 四个校验点：
 
-| 检查 | 不符时 host 的日志 |
-|---|---|
-| 首包必须是 `cmd=hello` | `handshake rejected: not hello` |
-| `token` 必须等于 `mcef-ipc-v2` | `handshake rejected: bad token` |
-| `protocol` 必须等于 `2` | `handshake rejected: protocol N != 2 (mod 与插件版本不匹配，需同时更新)` |
-| 3 秒内必须收到首包 | `handshake timeout` |
+| 检查                           | 不符时 host 的日志                                                       |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| 首包必须是 `cmd=hello`         | `handshake rejected: not hello`                                          |
+| `token` 必须等于 `mcef-ipc-v2` | `handshake rejected: bad token`                                          |
+| `protocol` 必须等于 `2`        | `handshake rejected: protocol N != 2 (mod 与插件版本不匹配，需同时更新)` |
+| 3 秒内必须收到首包             | `handshake timeout`                                                      |
 
 **MC 侧在握手完成前不发任何业务命令**，包括重连时的 resync `create`。
 先发再校验的话，握手失败时那些命令会被静默丢弃 —— 日志表现为
@@ -376,17 +377,17 @@ token 是固定值而非每设备随机：两个 APK 由同一作者分发，随
 > 下表是**本项目当前实现**的能力边界，不代表 Cefrium 的上限。
 > 标注「本项目未升级」的项，引擎侧已有对应 API，只是 host 还没接。
 
-| 功能 | 状态 | 原因 |
-|---|---|---|
-| **`resize`** | ✅ 支持（Cefrium ≥0.15.0） | native 转发 `{"cmd":"resize"}`，host 调 `CefriumBrowser.setSize()`。新尺寸的帧由 host 推回，本地不伪造 —— 伪造会导致「白屏且不再重绘」 |
-| **键盘输入** | ✅ 支持（Cefrium ≥0.18.0） | 字符走 `imeCommitText`，按键走 `sendKeyEvent(android.view.KeyEvent)`。GLFW 键码由 `GlfwToAndroidKey` 换算。**不要用五参 `sendKeyEvent`** —— 它要的是 Windows 虚拟键码，传 Android 键码会让页面收到 `key='' code=''`，猜错参数位置还会让 native 崩 |
-| **标题回调** | ❌ `getTitle()` 恒空串 | IPC 桥没有取标题的通道。Cefrium 0.21.0 已提供 `getTitle()`，本项目未升级 |
-| **`sendQuery`** | ✅ 已通 | 2.3.0 起与 `cefriumQuery` 是同一条链路的两端，见下节 |
-| **`CefQueryCallbackHandler`** | ✅ 会被调用 | 每帧从 native 队列取查询分发给处理器，结果经 `queryReply` 回 host |
-| **光标监听** | ❌ 不会触发 | native 与 host 两侧都没有 cursor 命令，Cefrium 也没暴露回调 |
-| **资源拦截** | ⚠️ 只能放行/拦截 | 桥只给 URL，不能改写响应体。Cefrium 0.21.0 的 `CefriumResourceInterceptor` 可改写响应，本项目未升级 |
-| **子 frame** | ⚠️ 只支持主 frame | OSR 未区分 frame。Cefrium 0.19.0 起有 `PopupHandler.onCreateWindow`，本项目未接入 |
-| **页面视频** | ⚠️ 取决于 Cefrium 版本 | 0.15.0 修了 OSR 视频不显示与全屏崩溃（[cef-android#16](https://codeberg.org/cefrium/cef-android/issues/16)）。0.11.0 及更早仍是有声音无画面 |
+| 功能                          | 状态                       | 原因                                                                                                                                                                                                                                              |
+| ----------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`resize`**                  | ✅ 支持（Cefrium ≥0.15.0） | native 转发 `{"cmd":"resize"}`，host 调 `CefriumBrowser.setSize()`。新尺寸的帧由 host 推回，本地不伪造 —— 伪造会导致「白屏且不再重绘」                                                                                                            |
+| **键盘输入**                  | ✅ 支持（Cefrium ≥0.18.0） | 字符走 `imeCommitText`，按键走 `sendKeyEvent(android.view.KeyEvent)`。GLFW 键码由 `GlfwToAndroidKey` 换算。**不要用五参 `sendKeyEvent`** —— 它要的是 Windows 虚拟键码，传 Android 键码会让页面收到 `key='' code=''`，猜错参数位置还会让 native 崩 |
+| **标题回调**                  | ❌ `getTitle()` 恒空串     | IPC 桥没有取标题的通道。Cefrium 0.21.0 已提供 `getTitle()`，本项目未升级                                                                                                                                                                          |
+| **`sendQuery`**               | ✅ 已通                    | 2.3.0 起与 `cefriumQuery` 是同一条链路的两端，见下节                                                                                                                                                                                              |
+| **`CefQueryCallbackHandler`** | ✅ 会被调用                | 每帧从 native 队列取查询分发给处理器，结果经 `queryReply` 回 host                                                                                                                                                                                 |
+| **光标监听**                  | ❌ 不会触发                | native 与 host 两侧都没有 cursor 命令，Cefrium 也没暴露回调                                                                                                                                                                                       |
+| **资源拦截**                  | ⚠️ 只能放行/拦截           | 桥只给 URL，不能改写响应体。Cefrium 0.21.0 的 `CefriumResourceInterceptor` 可改写响应，本项目未升级                                                                                                                                               |
+| **子 frame**                  | ⚠️ 只支持主 frame          | OSR 未区分 frame。Cefrium 0.19.0 起有 `PopupHandler.onCreateWindow`，本项目未接入                                                                                                                                                                 |
+| **页面视频**                  | ⚠️ 取决于 Cefrium 版本     | 0.15.0 修了 OSR 视频不显示与全屏崩溃（[cef-android#16](https://codeberg.org/cefrium/cef-android/issues/16)）。0.11.0 及更早仍是有声音无画面                                                                                                       |
 
 鼠标输入的坐标是 **屏幕逻辑分辨率**（`ScreenData.resolution`），
 由 `clampX/clampY` 换算到画布。分辨率未知时退回只夹边界。
@@ -580,15 +581,15 @@ java.lang.ClassCastException: com.mcefandroid.mcef.MCEFRenderer
 
 ## 与上游 mcef-forge 的差异
 
-| 项 | 上游 CinemaMod mcef-forge | 本项目 |
-|---|---|---|
-| 底层 | JCEF → libcef（桌面 C++） | libmcef.so → IPC → 引擎插件里的 Cefrium |
-| 平台 | 桌面（Windows/Mac/Linux） | **仅 Android**（需 Android 启动器） |
-| 纹理上传 | `GL_BGRA + INT_8_8_8_8_REV` 直传 | 同组合 + CPU 侧 R/B 交换 |
-| `onPaint` 的 buffer | BGRA | 已交换 R/B |
-| 引擎初始化 | MCEF 自己下载/加载 libcef | 引擎插件负责，MC 侧只连 IPC |
-| JNI 绑定 | 无 | `JNI_OnLoad` 动态注册（符号名不含包名） |
-| 帧驱动 | 回调 | 按帧号限流的轮询 |
+| 项                  | 上游 CinemaMod mcef-forge        | 本项目                                  |
+| ------------------- | -------------------------------- | --------------------------------------- |
+| 底层                | JCEF → libcef（桌面 C++）        | libmcef.so → IPC → 引擎插件里的 Cefrium |
+| 平台                | 桌面（Windows/Mac/Linux）        | **仅 Android**（需 Android 启动器）     |
+| 纹理上传            | `GL_BGRA + INT_8_8_8_8_REV` 直传 | 同组合 + CPU 侧 R/B 交换                |
+| `onPaint` 的 buffer | BGRA                             | 已交换 R/B                              |
+| 引擎初始化          | MCEF 自己下载/加载 libcef        | 引擎插件负责，MC 侧只连 IPC             |
+| JNI 绑定            | 无                               | `JNI_OnLoad` 动态注册（符号名不含包名） |
+| 帧驱动              | 回调                             | 按帧号限流的轮询                        |
 
 ---
 
@@ -601,25 +602,26 @@ java.lang.ClassCastException: com.mcefandroid.mcef.MCEFRenderer
   类名、包名、方法名刻意保持与上游一致，只为满足 WebDisplays 的字节码引用；
   不包含上游任何源码、注释或实现逻辑。
 
-  兼容面的确定方式：从 WebDisplays 2.0.2 的 jar 中提取字节码引用，
-  得到 22 类 / 42 成员；本项目实现的公共 API 面即以此为界。
+    兼容面的确定方式：从 WebDisplays 2.0.2 的 jar 中提取字节码引用，
+    得到 22 类 / 42 成员；本项目实现的公共 API 面即以此为界。
 
-  如需自行核验：`javap -p -c` 提取 WebDisplays 的引用，与本项目 public 成员比对；
-  或对比本仓库与上游的私有字段集合、字符串字面量集合（应为空交集）。
+    如需自行核验：`javap -p -c` 提取 WebDisplays 的引用，与本项目 public 成员比对；
+    或对比本仓库与上游的私有字段集合、字符串字面量集合（应为空交集）。
+
 - `libmcef`（C++/JNI）与 `host-plugin`（host 服务从启动器迁出后重写）：本项目原创。
 
 ---
 
 ## 许可证
 
-| 组件 | 上游许可证 | 本仓库状态 | 处理 |
-|---|---|---|---|
-| `org.cef.*`（22 类） | JCEF / CEF，BSD-3-Clause | 独立实现 | GPL-3.0 头 + 独立性声明 |
-| `com.cinemamod.mcef.*`（7 类） | LGPL-2.1-or-later | 独立实现（API 兼容） | GPL-3.0 头 + 独立性声明 |
-| `MCEFMod` / `McefNative` | — | 原创 | GPL-3.0 头 |
-| `native/mcef_bridge/` | — | 原创 | GPL-3.0 头 |
-| `host-plugin` 全部代码 | — | **原创** | GPL-3.0 头 |
-| WebDisplays | MIT | 消费方 | 无需动作 |
+| 组件                           | 上游许可证               | 本仓库状态           | 处理                    |
+| ------------------------------ | ------------------------ | -------------------- | ----------------------- |
+| `org.cef.*`（22 类）           | JCEF / CEF，BSD-3-Clause | 独立实现             | GPL-3.0 头 + 独立性声明 |
+| `com.cinemamod.mcef.*`（7 类） | LGPL-2.1-or-later        | 独立实现（API 兼容） | GPL-3.0 头 + 独立性声明 |
+| `MCEFMod` / `McefNative`       | —                        | 原创                 | GPL-3.0 头              |
+| `native/mcef_bridge/`          | —                        | 原创                 | GPL-3.0 头              |
+| `host-plugin` 全部代码         | —                        | **原创**             | GPL-3.0 头              |
+| WebDisplays                    | MIT                      | 消费方               | 无需动作                |
 
 本分支整体按 [GPL-3.0](LICENSE) 发布。第三方组件的原始版权与许可声明保留在各文件头中。
 
@@ -628,9 +630,9 @@ java.lang.ClassCastException: com.mcefandroid.mcef.MCEFRenderer
 [Cefrium](https://cefrium.com/)（Android 原生 CEF 移植）是双许可的，
 [原文在此](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)：
 
-| 许可 | 适用 |
-|---|---|
-| **LGPL-3.0-or-later** | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享；应用代码可保持闭源 |
+| 许可                   | 适用                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **LGPL-3.0-or-later**  | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享；应用代码可保持闭源                                           |
 | **Cefrium Commercial** | 无法满足 LGPL 条款的产品（如消费级设备不提供 Installation Information），属 Production / Fleet 支持计划，不单独出售 |
 
 `libcef.so` 内部的第三方组件另有其许可 —— 例如 FFmpeg 为 LGPL-2.1，

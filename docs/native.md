@@ -9,17 +9,15 @@
 
 ---
 
-## 分支说明
+## 文件夹说明
 
-| 分支 | 目标平台 | 状态 | 说明 |
-|---|---|---|---|
-| `main` | — | — | 文档 + 架构说明 |
-| [`1.20.1`](../../tree/1.20.1) | MC 1.20.1 Forge | **实机验证可用** | 走 JNI + IPC，是最完整的实现 |
-| [`26.1.2`](../../tree/26.1.2) | MC 26.1.2 | 早期探索 | 直连 Cefrium，接口尚不完整 |
-| [`libmcef-source`](../../tree/libmcef-source) | — | — | `libmcef.so` 的 C++ 源码（CMake + NDK） |
-| [`host-plugin`](../../tree/host-plugin) | Android 应用 | **实机验证可用** | 引擎插件 APK：Cefrium + host 服务 + `libcef.so` |
-
-**想直接能用 → 取 `1.20.1`。**
+| 文件夹                | 目标平台        | 状态             | 说明                                            |
+| --------------------- | --------------- | ---------------- | ----------------------------------------------- |
+| `docs`                | —               | —                | 文档 + 架构说明                                 |
+| `Mcef-Android/1.20.1` | MC 1.20.1 Forge | **实机验证可用** | 走 JNI + IPC，是最完整的实现                    |
+| `Mcef-Android/26.1.2` | MC 26.1.2       | 验证可用         | 同上                                            |
+| `native`              | —               | —                | `libmcef.so` 的 C++ 源码（CMake + NDK）         |
+| `plugin`              | Android 应用    | **实机验证可用** | 引擎插件 APK：Cefrium + host 服务 + `libcef.so` |
 
 ---
 
@@ -92,6 +90,7 @@ WebDisplays 2.0.2 的结果：**22 个类引用、42 个成员引用**。多写�
 
 ```cpp
 const char* const kTargetClasses[] = {
+    "com/mcefandroid/mcef/nativebridge/McefNative",             //所有实现
     "net/ccbluex/liquidbounce/mcef/nativebridge/McefNative",   // MC 26.1.2 侧
     "com/cinemamod/mcef/nativebridge/McefNative",              // 本项目
 };
@@ -172,11 +171,11 @@ MC (libmcef.so)                          host (引擎插件)
 
 现在要求三项全对才认为握手成功：
 
-| 字段 | 判据 |
-|---|---|
-| `cmd` | `== "hello"` |
-| `protocol` | `== kProtocolVersion` |
-| `hostVersion` | 非空 |
+| 字段          | 判据                  |
+| ------------- | --------------------- |
+| `cmd`         | `== "hello"`          |
+| `protocol`    | `== kProtocolVersion` |
+| `hostVersion` | 非空                  |
 
 任一不符就 `close_current()` 并重连，**不在未校验的连接上发任何命令**。
 
@@ -255,12 +254,12 @@ while (true) {
 
 ## 已知限制
 
-| 功能 | 状态 | 原因 |
-|---|---|---|
-| **投屏（MediaRouter）** | ⚠️ 需 stub | Cefrium 把 `androidx.mediarouter` 声明为 Maven 依赖；用本地 AAR 文件依赖时该依赖丢失，播放视频会因 `NoClassDefFoundError` 崩溃。0.17.1 实测仍有 21 个 Chromium 类引用它（`BrowserMediaRouter`、`ChromeMediaNotificationControllerDelegate` 等），换成 Maven 坐标才不用自己补 stub |
-| **视频画面** | ⚠️ 取决于版本 | 0.15.0 修了 OSR 视频不显示与全屏崩溃（[cef-android#16](https://codeberg.org/cefrium/cef-android/issues/16)）。0.11.0 及更早是有声音无画面 |
-| **`resize`** | ✅ 支持（Cefrium ≥0.15.0） | native 转发 `{"cmd":"resize"}`，host 调 `CefriumBrowser.setSize()`。新尺寸的帧由 host 推回，本地不伪造 —— 伪造会导致「白屏且不再重绘」 |
-| **键盘输入** | ✅ 已实现 | 键码转换由 mod 侧的 `GlfwToAndroidKey` 完成（GLFW → Android），host 侧再包成 `android.view.KeyEvent` 交给 `CefriumBrowser.sendKeyEvent(KeyEvent)`。字符走 `imeCommitText` |
+| 功能                    | 状态                       | 原因                                                                                                                                                                                                                                                                              |
+| ----------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **投屏（MediaRouter）** | ⚠️ 需 stub                 | Cefrium 把 `androidx.mediarouter` 声明为 Maven 依赖；用本地 AAR 文件依赖时该依赖丢失，播放视频会因 `NoClassDefFoundError` 崩溃。0.17.1 实测仍有 21 个 Chromium 类引用它（`BrowserMediaRouter`、`ChromeMediaNotificationControllerDelegate` 等），换成 Maven 坐标才不用自己补 stub |
+| **视频画面**            | ⚠️ 取决于版本              | 0.15.0 修了 OSR 视频不显示与全屏崩溃（[cef-android#16](https://codeberg.org/cefrium/cef-android/issues/16)）。0.11.0 及更早是有声音无画面                                                                                                                                         |
+| **`resize`**            | ✅ 支持（Cefrium ≥0.15.0） | native 转发 `{"cmd":"resize"}`，host 调 `CefriumBrowser.setSize()`。新尺寸的帧由 host 推回，本地不伪造 —— 伪造会导致「白屏且不再重绘」                                                                                                                                            |
+| **键盘输入**            | ✅ 已实现                  | 键码转换由 mod 侧的 `GlfwToAndroidKey` 完成（GLFW → Android），host 侧再包成 `android.view.KeyEvent` 交给 `CefriumBrowser.sendKeyEvent(KeyEvent)`。字符走 `imeCommitText`                                                                                                         |
 
 `libcef.so` 本身**带** H.264 / AAC（`H264Decoder` / `avc1` / `mp4a` 符号都在），
 所以视频问题不是编解码器缺失。
@@ -276,7 +275,7 @@ while (true) {
   **LGPL-3.0-or-later 与 Cefrium Commercial 双许可**，
   见 [LICENSE-CEFRIUM.md](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)。
   **引擎插件 APK 里打包并在 Releases 分发** 其二进制（`libcef.so` 201.8 MB
-  + `icudtl.dat` / `*.pak`），因此需遵守 LGPL-3.0 的分发义务
+    - `icudtl.dat` / `*.pak`），因此需遵守 LGPL-3.0 的分发义务
 
 `org.cef.*` 是**按 JCEF 的公开 API 重新写的实现**，不是拷贝；
 `com.cinemamod.mcef.*` 保持同名同签名以兼容消费方，实现为全新编写。

@@ -15,10 +15,10 @@ Minecraft 内置浏览器（MCEF / WebDisplays）的**引擎插件**。
 
 而这个插件同时承担两件事：
 
-| 角色 | 内容 | 谁用 |
-|---|---|---|
-| **native 库提供者** | `libcef.so` + `libmcef.so` | MC 侧的 `System.loadLibrary`、启动器侧的 `dlopen` |
-| **host 进程** | `CefriumHostService` + `CefriumHostActivity` | MC 通过 `127.0.0.1:39090` 连进来 |
+| 角色                | 内容                                         | 谁用                                              |
+| ------------------- | -------------------------------------------- | ------------------------------------------------- |
+| **native 库提供者** | `libcef.so` + `libmcef.so`                   | MC 侧的 `System.loadLibrary`、启动器侧的 `dlopen` |
+| **host 进程**       | `CefriumHostService` + `CefriumHostActivity` | MC 通过 `127.0.0.1:39090` 连进来                  |
 
 关键约束：**`libcef.so` 必须住在本 APK 里。** Cefrium 的 renderer 跑在
 `isolatedProcess="true"` 的子进程，隔离 UID 只能读本 APK 的
@@ -34,8 +34,7 @@ Minecraft 内置浏览器（MCEF / WebDisplays）的**引擎插件**。
 3. 用原版 Zalith Launcher 2 启动 Minecraft，放置 WebDisplays 屏幕
 
 **不需要手动启动承载进程。** 默认开启「自动启动承载进程」——
-启动器读插件库路径时会拉起本插件的 `Application`，那一刻起前台服务
-就常驻了，MC 连上来时 host 已就绪。
+打开应用后自动拉起host端进程
 
 想手动控制就在设置页关掉那个开关，之后每次点「启动承载进程」。
 
@@ -72,25 +71,25 @@ host 跑在 `.cefhost` 进程，界面在主进程 —— **两个 JVM，内存�
 **按进程的内存缓存**，界面改完 host 读到的还是启动时那份。文件是唯一
 可靠的跨进程通道（写临时文件再 rename，避免读到半截）。
 
-| 键 | 作用 | 取值 |
-|---|---|---|
-| `canvas_quality` | 画布尺寸 | `AUTO` / `SMOOTH` / `BALANCED` / `HD` / `ULTRA` |
-| `frame_rate_limit` | 帧率上限 | `FPS_15` / `FPS_30` / `FPS_60` / `UNLIMITED` |
-| `wd_compatibility` | WD 坐标语义 | bool |
-| `media_playback_without_gesture` | 免手势播放 | bool |
-| `auto_start_host` | 开机自动起 host | bool |
-| `log_level` | 日志详细度 | — |
-| `desktop_user_agent` | 伪装桌面 UA | string |
+| 键                               | 作用            | 取值                                            |
+| -------------------------------- | --------------- | ----------------------------------------------- |
+| `canvas_quality`                 | 画布尺寸        | `AUTO` / `SMOOTH` / `BALANCED` / `HD` / `ULTRA` |
+| `frame_rate_limit`               | 帧率上限        | `FPS_15` / `FPS_30` / `FPS_60` / `UNLIMITED`    |
+| `wd_compatibility`               | WD 坐标语义     | bool                                            |
+| `media_playback_without_gesture` | 免手势播放      | bool                                            |
+| `auto_start_host`                | 开机自动起 host | bool                                            |
+| `log_level`                      | 日志详细度      | —                                               |
+| `desktop_user_agent`             | 伪装桌面 UA     | string                                          |
 
 ### 画质档的「自动」
 
-| 档 | 画布 |
-|---|---|
-| `AUTO` | **跟随消费方** —— 用 mod 传来的尺寸 |
-| `SMOOTH` | 1280×720 |
-| `BALANCED` | 1600×900 |
-| `HD` | 1920×1080 |
-| `ULTRA` | 2560×1440 |
+| 档         | 画布                                |
+| ---------- | ----------------------------------- |
+| `AUTO`     | **跟随消费方** —— 用 mod 传来的尺寸 |
+| `SMOOTH`   | 1280×720                            |
+| `BALANCED` | 1600×900                            |
+| `HD`       | 1920×1080                           |
+| `ULTRA`    | 2560×1440                           |
 
 固定档会覆盖 mod 请求的尺寸。**LiquidBounce 必须用 `AUTO`** ——
 它按 `viewport * quality` 算鼠标坐标，画布尺寸不一致就整体偏移。
@@ -127,7 +126,7 @@ WebDisplays 用固定档更稳：它的屏幕尺寸固定，画质档决定清�
 
 **`com.cefrium` 插件是必须的。** 它负责两件事：生成 `org.chromium.*.R` 常量、
 保证引擎 assets（`icudtl.dat` / `*.pak`）以 `Stored` 方式打包。少了它，
-`Cefrium.initialize` 会报 *engine assets are missing or compressed*。
+`Cefrium.initialize` 会报 _engine assets are missing or compressed_。
 实现在 `buildSrc/`，不用另外装。
 
 **`useLegacyPackaging = true` 不能省。** `libcef.so` 有 209 MB，
@@ -168,12 +167,12 @@ if (processName != null && processName.contains(":")) return false;
 {"cmd":"hello","protocol":2,"hostVersion":"<包版本>"}
 ```
 
-| 校验点 | 不符时的日志 |
-|---|---|
-| `cmd == "hello"` | `handshake rejected: not hello` |
-| `token == "mcef-ipc-v2"` | `handshake rejected: bad token` |
+| 校验点                         | 不符时的日志                                                             |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `cmd == "hello"`               | `handshake rejected: not hello`                                          |
+| `token == "mcef-ipc-v2"`       | `handshake rejected: bad token`                                          |
 | `protocol == PROTOCOL_VERSION` | `handshake rejected: protocol N != 2 (mod 与插件版本不匹配，需同时更新)` |
-| 3 秒内收到首包 | `handshake timeout` |
+| 3 秒内收到首包                 | `handshake timeout`                                                      |
 
 通过时记一行，含两边版本，出问题时能一眼看出是哪边旧了：
 
@@ -196,10 +195,10 @@ MC 侧收到回复后同样逐字段核对（`cmd` / `protocol` / `hostVersion`�
 
 ### 命令表
 
-| 方向 | 命令 |
-|---|---|
+| 方向      | 命令                                                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------- |
 | MC → host | `hello` / `create` / `destroy` / `resize` / `loadUrl` / `eval` / `input` / `domSnapshot` / `queryReply` / `reload` … |
-| host → MC | `hello` / `frame`（JSON 头 + payload）、`query`、`title`、`url` … |
+| host → MC | `hello` / `frame`（JSON 头 + payload）、`query`、`title`、`url` …                                                    |
 
 输入事件 `type`：`0` MOVE / `1` DOWN / `2` UP / `3` WHEEL / `4` KEY_DOWN /
 `5` KEY_UP / `6` CHAR。
@@ -227,9 +226,9 @@ sendKeyEvent(android.view.KeyEvent)
 
 插件里打包了 Cefrium SDK 与 `libcef.so`，这部分**不适用**本仓库的 GPL-3.0：
 
-| 许可 | 适用 |
-|---|---|
-| **LGPL-3.0-or-later** | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享 |
+| 许可                   | 适用                                                     |
+| ---------------------- | -------------------------------------------------------- |
+| **LGPL-3.0-or-later**  | 所有人，含商业与闭源应用。改动 SDK 本身需以同许可共享    |
 | **Cefrium Commercial** | 无法满足 LGPL 条款的产品，属 Production / Fleet 支持计划 |
 
 见 [LICENSE-CEFRIUM.md](https://codeberg.org/cefrium/cef-android/src/branch/android-port/LICENSE-CEFRIUM.md)。

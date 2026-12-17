@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "mcef",
+  "version": "${version}",
+  "name": "MCEF for Android",
+  "description": "Chromium-based browser engine for Minecraft on Android. Implements the JCEF API (org.cef.*) over Cefrium, so mods like LiquidBounce and WebDisplays work without changes.",
+  "authors": ["Rain_Clay"],
+  "license": "GPL-3.0-or-later",
+  "environment": "client",
+  "entrypoints": {
+    "main": ["com.mcefandroid.mcef.MCEFMod"],
+    "client": ["com.mcefandroid.mcef.MCEFMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.1.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "custom": {
+    "modmenu": {
+      "badges": ["library"]
+    }
+  }
+}
