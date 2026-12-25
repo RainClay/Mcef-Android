@@ -28,13 +28,13 @@ libmcef.so 的 JNI 与启动器的 .cefhost 进程通信（IPC 127.0.0.1:39090�
 [[dependencies.mcef]]
 modId="neoforge"
 type="required"
-versionRange="[4,)"
+versionRange="[21.1,)"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.mcef]]
 modId="minecraft"
 type="required"
-versionRange="[1.20.1,)"
+versionRange="[1.21.1,)"
 ordering="NONE"
 side="BOTH"

@@ -11,10 +11,11 @@ Minecraft 里，**不改一行消费方代码**。
 
 两套已验证的组合：
 
-| 组合                          | 消费方              | 状态        |
-| ----------------------------- | ------------------- | ----------- |
-| MC **1.20.1** / Forge 47.4.28 | WebDisplays         | ✅ 实机验证 |
-| MC **26.1.2** / Fabric 0.20.1 | LiquidBounce 0.38.0 | ✅ 实机验证 |
+| 组合                              | 消费方                    | 状态        |
+| --------------------------------- | ------------------------- | ----------- |
+| MC **1.20.1** / Forge 47.4.28     | WebDisplays               | ✅ 实机验证 |
+| MC **26.1.2** / Fabric 0.20.1     | LiquidBounce 0.38.0       | ✅ 实机验证 |
+| MC **1.21.1** / NeoForge 21.1.268 | WebDisplays(NeoForge移植) | ✅ 实机验证 |
 
 宿主环境：Zalith Launcher 2 + MobileGlues。
 
@@ -28,7 +29,8 @@ Minecraft 里，**不改一行消费方代码**。
 ```
 Mcef_Android/
 ├── 1.20.1/        MC 1.20.1 / Forge 工程
-└── 26.1.2/        MC 26.1.2 / Fabric 工程
+├── 26.1.2/        MC 26.1.2 / Fabric 工程
+└── 1.21.1/        MC 1.21.1 / NeoForge 工程
 plugin/            引擎插件 APK：host 服务 + Cefrium + libcef.so
 native/
 └── mcef_bridge/   libmcef.so 的 C++/JNI 源码

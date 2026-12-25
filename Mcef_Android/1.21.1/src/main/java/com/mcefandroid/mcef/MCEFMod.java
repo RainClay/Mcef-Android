@@ -32,13 +32,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * Forge 的 mod 入口类。
- *
- * <p>
- * <b>为什么必须有这个类</b>：Forge 不只看 {@code mods.toml}，它还要在 jar 里找到
- * 带 {@link Mod} 注解的类，否则直接 FATAL：
- * {@code constructed 0 mods: [], but had 1 mods specified: [mcef]}。
- * </p>
+ * NeoForge 的 mod 入口类。
  *
  * <h3>帧驱动：本类只做一件事</h3>
  *
@@ -68,7 +62,7 @@ public class MCEFMod {
 
     public MCEFMod() {
         LOGGER.info("MCEF (Android/Cefrium) mod loaded");
-        NeoForge.EVENT_BUS.addListener(this::onRenderFarme);
+        NeoForge.EVENT_BUS.addListener(this::onRenderFrame);
 
         // 在 mod 加载阶段就把桥初始化掉，而不是等第一次 createBrowser。
         //
@@ -94,7 +88,7 @@ public class MCEFMod {
     }
 
     /** 复刻分支的东西 */
-    private void onRenderFarme(RenderFrameEvent.Pre event) {
+    private void onRenderFrame(RenderFrameEvent.Pre event) {
         MCEFRenderer.beginMinecraftFrame();
     }
 }
