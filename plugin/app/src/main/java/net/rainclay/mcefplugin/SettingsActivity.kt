@@ -202,11 +202,10 @@ private fun SettingsPage() {
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
                 ) {
-                    // 自动启动：启动器读插件库路径时会拉起本插件的 Application，
-                    // 那一刻起一份前台服务就能常驻 —— MC 连上来时 host 已就绪。
+                    // 自动启动：打开插件时自动拉起host端进程，
                     SwitchPreference(
                         title = "自动启动承载进程",
-                        summary = "打开 Minecraft 时自动拉起，不用每次手动点",
+                        summary = "打开应用时自动拉起，不用每次手动点",
                         checked = autoStart,
                         onCheckedChange = {
                             autoStart = it
