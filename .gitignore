@@ -11,7 +11,7 @@
 .mtj.tmp/
 
 # Package Files #
-*.jar
+#*.jar  原来罪魁祸首在这里
 *.war
 *.nar
 *.ear
@@ -56,4 +56,5 @@ plugin/.kotlin/
 !plugin/gradle/wrapper/gradle-wrapper.jar
 !Mcef_Android/1.20.1/gradle/wrapper/gradle-wrapper.jar
 !Mcef_Android/26.1.2/gradle/wrapper/gradle-wrapper.jar
+#!Mcef_Android/1.21.1/gradle/wrapper/gradle-warpper.jar
 !Mcef_Android/26.1.2/libs/lwjgl-freetype-3.4.1-mojang-2.15.0.3.jar
